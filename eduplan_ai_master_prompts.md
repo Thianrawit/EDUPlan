@@ -1,116 +1,248 @@
-# MASTER PROMPT: อัปเกรดและแก้ไขระบบ EduPlan Class ฉบับสมบูรณ์ (Single-File Specification)
+# PROMPT: สร้างระบบจัดเก็บไฟล์เอกสารทั้งหมดไว้ในเว็บ (EduPlan Local Document Vault)
 
-โปรดทำงานแบบ **Token-Saving** (กระชับ ตรงประเด็น ไม่เกริ่นนำเยิ่นเย้อ อ่านไฟล์จริงในโปรเจกต์ก่อนแก้ไขเพื่อไม่ให้ชื่อตัวแปรขัดกัน และสรุปผลการเปลี่ยนแปลงทั้งหมดลง `ReviewIDE.md` เมื่อเสร็จงาน)
+## 0. ขั้นตอนบังคับก่อนเขียนโค้ด (STEP 0 — MANDATORY CODEBASE INSPECTION)
+ก่อนสร้างหรือแก้ไขไฟล์ใดๆ ให้ตรวจสอบและอ่านโค้ดจริงในโปรเจกต์ก่อนเพื่อดึง Type, ชื่อฟังก์ชัน Export, ตัวเรนเดอร์ A4 Preview และ DOM IDs ที่ใช้งานอยู่จริง 100%:
+1. อ่าน `index.html`, `src/types.ts`, `src/style.css`, `package.json`
+2. อ่านจุดเรนเดอร์ A4 Preview, การซิงก์ค่าที่แก้ไขจาก `contenteditable`, ปุ่มคัดลอกทั้งหมด/ทีละส่วน และฟังก์ชัน Export `.docx` ของทั้ง 4 โมดูล:
+   - โมดูลที่ 1 (แผนการจัดการเรียนรู้ 11 หัวข้อ): `src/main.ts`, `src/exporter.ts`
+   - โมดูลที่ 2 (เกณฑ์รูบริกสกอร์): `src/main.ts`, `src/rubricExporter.ts`
+   - โมดูลที่ 3 (โครงการจัดการเรียนรู้ / แผนระยะยาว 5 ส่วน): `src/longTermModule.ts`, `src/longTermExporter.ts`
+   - โมดูลที่ 4 (สร้างแผนจากโครงสร้างรายวิชา `.docx`): `src/batchStructureView.ts`, `src/batchQueue.ts`, `src/batchExporter.ts`
 
----
-
-## 1. กฎเหล็กด้านขอบเขตงานและสถาปัตยกรรมเดิม (STRICT ISOLATION & COMPATIBILITY)
-1. **ห้ามแก้ไข ลบ หรือแตะต้องลอจิกของระบบหลัก `EduPlan AI` เด็ดขาด** ได้แก่ `src/main.ts`, `src/style.css`, `src/config.ts`, `src/curriculum.ts`, `src/gemini.ts`, `src/types.ts`, `src/templates.ts`, `src/exporter.ts`, `src/rubricExporter.ts`, `src/longTermExporter.ts`, `src/longTermModule.ts`, `public/data/curriculum.json`, `vite.config.ts` และ `worker/worker.js`
-2. **ขอบเขตไฟล์ที่อนุญาตให้สร้าง/แก้ไข:**
-   - ไฟล์ภายใน `src/classroom/*` และ `classroom.html`
-   - สร้างไฟล์ใหม่ `public/privacy.html`
-   - เพิ่มเฉพาะลิงก์ `<a href="./privacy.html">` ขนาดเล็กที่ส่วนท้าย (Footer) ของ `index.html` และ `classroom.html` เท่านั้น
-3. **รักษาโครงสร้างเดิมของ `src/classroom/`:**
-   - คงตาราง Dexie IndexedDB ทั้ง 7 ตารางใน `src/classroom/db.ts` (`rooms`, `students`, `attendance_sessions`, `attendance_records`, `assignments`, `assignment_submissions`, `meta`) โดยเพิ่มเฉพาะฟิลด์ที่จำเป็นแบบ Backward-Compatible
-   - คงการใช้ **SheetJS (`xlsx`)** ใน `src/classroom/excelService.ts` ตามเดิม
-   - คงการทำงานของ **InteractiveTour.ts (23 สเต็ป)** และ **Two-Tier TopBar (`TopBar.ts`)** ไม่ให้พังระหว่างรันทัวร์
-   - **ความปลอดภัย (Security):** ทุกการเขียนข้อมูลลง Google Sheets ต้องกำหนด `valueInputOption: 'RAW'` เสมอ และทุก URL ภายนอกต้องผ่านฟังก์ชันกรอง `safeHttpsUrl()`
-
----
-
-## 2. ปรับ OAuth Scopes เป็น Public Mode (รองรับผู้ใช้สาธารณะไม่จำกัดจำนวน)
-แก้ไขใน `src/classroom/googleAuth.ts`:
-1. **ลบ** `'https://www.googleapis.com/auth/drive.metadata.readonly'` ออกจาก `SCOPES` (เพราะเป็น Restricted Scope ที่จำกัดผู้ใช้ 100 คนและไม่ผ่านการตรวจแอปสาธารณะ)
-2. **คงไว้เฉพาะ 5 Scopes** ที่เปิดสาธารณะได้ไม่จำกัดจำนวนผู้ใช้:
-   - `'openid'`
-   - `'email'`
-   - `'profile'`
-   - `'https://www.googleapis.com/auth/drive.file'`
-   - `'https://www.googleapis.com/auth/drive.appdata'`
-3. **เพิ่มคำแนะนำการเข้าสู่ระบบใน `TopBar.ts`:**
-   - แสดงข้อความขนาดเล็กใกล้ปุ่มเข้าสู่ระบบ Google:
-     `"💡 หากขึ้นหน้าจอ 'Google ยังไม่ได้ยืนยันแอปนี้' ให้กด ขั้นสูง (Advanced) > ไปที่ thianrawit.github.io"`
+**กฎเหล็กด้านความปลอดภัยและขอบเขต (ISOLATION RULES):**
+- ห้ามแก้ไขหรือแตะต้อง `classroom.html`, `src/classroom/*`, `worker/*`, `public/data/curriculum.json`, `public/templates/*`
+- ห้ามแก้ไขโค้ดระบบ AI Gateway, BYOK, Cloudflare Worker หรือ Telemetry เดิมจนกระทบการทำงานปกติ
+- ห้ามนำข้อมูลใน `eduplan_vault_db` ไปผูกกับ `eduplan_classroom` หรือ `eduplan_batch_structure_db` ให้แยกเป็นฐานข้อมูล Dexie ก้อนใหม่โดยเฉพาะ
+- ป้องกัน XSS ทุกจุดที่แสดงชื่อไฟล์ ชื่อโฟลเดอร์ หรือเนื้อหาเอกสารด้วยการกรองผ่าน `escapeHtml()` เสมอ
+- ใช้ Vector SVG Icons ให้สอดคล้องกับ Design System ของเว็บ (`'Sarabun', sans-serif` สำหรับ UI, `TH SarabunPSK` สำหรับ A4 Preview, พื้นหลัง `#F8FAFC`, การ์ด `#FFFFFF`, ขอบ `#E2E8F0`, ปุ่มหลัก `#2563EB` Hover `#1D4ED8`, ขอบมนปุ่ม/Input `8.5px`, ขอบมนการ์ด/Modal `20px`)
 
 ---
 
-## 3. ระบบจัดการห้องเรียนร่วมและสิทธิ์ 4 ระดับ (Collaborators & RBAC — Option A)
+## 1. สถาปัตยกรรมฐานข้อมูล Local IndexedDB (`src/vault/vaultDb.ts`)
+สร้างฐานข้อมูลใหม่ผ่าน `dexie` (ติดตั้งอยู่ในโปรเจกต์แล้ว) ชื่อ **`eduplan_vault_db`** ทำงานแบบ Local 100% ไม่ต้องล็อกอิน โดยมี 2 ตารางหลัก:
 
-### 3.1 โครงสร้างสิทธิ์ (`src/classroom/types.ts`)
-กำหนด Type:
-`export type ClassroomRole = 'owner' | 'creator' | 'assistant' | 'viewer';`
-`export interface Collaborator { email: string; role: Exclude<ClassroomRole, 'owner'>; permissionId?: string; }`
+```typescript
+export type VaultDocType = 'lesson_plan' | 'rubric' | 'long_term';
 
-บังคับสิทธิ์ใน UI ทุกจุดดังนี้:
-- **`owner` (เจ้าของห้อง):** ทำได้ทุกอย่าง + กดปุ่ม `👥 จัดการผู้ร่วมสอน (X/5)` + ลบห้องเรียนถาวร
-- **`creator` (ครีเอเตอร์):** แก้ไขได้ทุกอย่างเหมือนเจ้าของห้อง (รายชื่อนักเรียน, ตั้งค่าคอลัมน์, เช็คชื่อ, เช็คงาน, เพิ่ม/ลบงาน, เปิด Google Sheet ต้นฉบับ) **ยกเว้น** จัดการผู้ร่วมสอนและลบห้องเรียน (แสดงปุ่ม `🚪 ออกจากห้องร่วม` แทน)
-- **`assistant` (ครูผู้ช่วย):** เช็คชื่อการมาเรียน, เช็คการส่งงาน/ใส่คะแนน, **เพิ่ม/ลบชิ้นงานได้** และ Export Excel ได้ โดย **ซ่อนแท็บตั้งค่าห้องเรียน (`SettingsTab`) และซ่อนปุ่มเปิด Google Sheet ต้นฉบับบนหน้าเว็บ** (หลังบ้านแชร์สิทธิ์ `writer` บนไฟล์ Drive เพื่อให้ API บันทึกข้อมูลได้)
-- **`viewer` (ผู้ชม):** ดูข้อมูลเช็คชื่อ/เช็คงาน และ Export Excel ได้อย่างเดียว ปิดการคลิกแก้ไขทั้งหมด (`disabled`), ซ่อนปุ่มบันทึก, ซ่อนปุ่มเพิ่ม/ลบงาน, ซ่อน `SettingsTab` และซ่อนปุ่มเปิด Google Sheet ต้นฉบับ
+export type VaultSourceMenuId =
+  | 'lesson_plan'      // สร้างแผนการจัดการเรียนรู้ (11 หัวข้อ)
+  | 'rubric'           // สร้างเกณฑ์รูบริกสกอร์
+  | 'long_term'        // สร้างโครงการจัดการเรียนรู้ (แผนระยะยาว)
+  | 'batch_structure'; // สร้างแผนจากโครงสร้างรายวิชา (.docx)
 
-### 3.2 การแชร์และรับห้องเรียนร่วมภายใต้สิทธิ์ `drive.file` (`googleSheets.ts`, `ClassroomHub.ts`, `CollaboratorModal.ts`)
-1. **Normalize อีเมลทั้งหมดด้วย `.toLowerCase().trim()`** ทั้งตอนบันทึกและตอนตรวจสอบสิทธิ์
-2. **บันทึกสิทธิ์ลง Public File `properties` ของ Google Drive** (ห้ามใช้ `appProperties` เพราะคนถูกเชิญมองไม่เห็น) แยกเก็บเป็นรายสล็อตเพื่อไม่ให้เกิน 124 bytes/key:
-   - `eduplan_type`: `'classroom'`
-   - `eduplan_room_name`: ชื่อห้องเรียน (ไม่เกิน 40 ตัวอักษร)
-   - `eduplan_subject`: ชื่อวิชา (ไม่เกิน 40 ตัวอักษร)
-   - `collab_1` ถึง `collab_5`: เก็บในรูปแบบ `"email@domain.com|role"`
-3. **การเชิญ / เปลี่ยนสิทธิ์ / ลบผู้ร่วมสอน (`CollaboratorModal.ts` — สูงสุด 5 คนต่อห้อง, เฉพาะห้องที่ซิงก์ Sheet แล้ว):**
-   - เชิญใหม่: ยิง `POST /drive/v3/files/{fileId}/permissions?sendNotificationEmail=false` (`reader` สำหรับ `viewer`, `writer` สำหรับ `assistant` และ `creator`) แล้ว `PATCH /drive/v3/files/{fileId}` อัปเดต `properties`
-   - เปลี่ยนสิทธิ์: `PATCH /drive/v3/files/{fileId}/permissions/{permissionId}` และอัปเดต `properties`
-   - ลบออก: หา `permissionId` ของอีเมลนั้นแล้วสั่ง `DELETE /drive/v3/files/{fileId}/permissions/{permissionId}` พร้อมล้างค่าสล็อต `collab_X` ใน `properties`
-   - แสดงข้อความแนะนำใน Modal ว่า: *"แจ้งผู้ถูกเชิญให้ล็อกอินแล้วกดปุ่ม '📥 รับห้องเรียนที่ถูกแชร์' เพื่อเลือกไฟล์ของห้องนี้เข้าสู่หน้าหลัก"*
-4. **การรับห้องเรียนที่ถูกแชร์ (`📥 รับห้องเรียนที่ถูกแชร์` via Google Picker):**
-   - เพิ่มปุ่ม **`📥 รับห้องเรียนที่ถูกแชร์`** ข้างปุ่ม `+ เพิ่มห้องเรียน` ใน `ClassroomHub.ts` (แสดงเมื่อล็อกอิน Google แล้ว)
-   - เมื่อคลิก ให้เปิด Google Picker (`google.picker.ViewId.SPREADSHEETS`) เพื่อให้ผู้ใช้จิ้มเลือกไฟล์จากแท็บ "แชร์กับฉัน" (สิทธิ์ `drive.file` จะปลดล็อกให้อ่าน/เขียนไฟล์นั้นทันที)
-   - อ่าน `properties` เพื่อระบุ `role` และ `ownerEmail` บันทึกลงตาราง `rooms` ใน Dexie และเก็บรายการ `sharedRoomIds` ไว้ใน `appDataFolder` (`eduplan_shared_rooms.json`) เพื่อให้เปิดครั้งถัดไปโหลด Card ห้องเรียนร่วมขึ้นหน้าหลักอัตโนมัติ (หากไฟล์ถูกลบหรือโดนถอนสิทธิ์ ให้ลบออกจากรายการอัตโนมัติ)
-   - บน Card ห้องเรียนร่วมใน `ClassroomHub.ts`: แสดงป้ายสัญลักษณ์ตามสิทธิ์ (`👁️ ผู้ชม`, `📋 ครูผู้ช่วย`, `🛠️ ครีเอเตอร์`), แสดง **`เจ้าของห้อง: {ownerEmail}`**, และมีปุ่ม **`🚪 ออกจากห้องร่วม`** (กดแล้วสั่ง `DELETE` permission ของตัวเองออกจากไฟล์)
+export interface VaultFolder {
+  id: string;                 // UUID (crypto.randomUUID())
+  name: string;               // ชื่อโฟลเดอร์
+  color: string;              // โค้ดสี Hex เช่น '#2563EB'
+  parentId: string | null;    // null = อยู่ที่หน้าหลัก (Root), รองรับซ้อนไม่จำกัดชั้น
+  createdAt: string;          // ISO timestamp
+  updatedAt: string;          // ISO timestamp
+}
 
----
+export interface VaultFileSummaryMeta {
+  subject?: string;
+  grade?: string;
+  courseCode?: string;
+  topic?: string;
+}
 
-## 4. ระบบอัปเดตอัตโนมัติแบบ Real-time (`src/classroom/realtimeSync.ts`)
-1. **Smart Polling ทุก 12 วินาที:** ทำงานเฉพาะตอนเปิด Workspace ห้องเรียนที่ซิงก์ Google Sheet และหน้าแท็บเบราว์เซอร์เปิดอยู่ (`!document.hidden`)
-2. ยิง `GET https://www.googleapis.com/drive/v3/files/{fileId}?fields=modifiedTime,lastModifyingUser(emailAddress,displayName)` เทียบกับ `lastKnownModifiedTime`:
-   - **กรณี `!isDirty` (ไม่ได้กำลังติ๊กเช็คชื่อหรือพิมพ์คะแนนค้างไว้):** ดึงข้อมูลล่าสุดจาก Sheet มาอัปเดตหน้าจอทันที พร้อมเด้ง Toast: `"🔄 ข้อมูลถูกอัปเดตล่าสุดโดย {lastModifyingUser.emailAddress}"`
-   - **กรณี `isDirty` (กำลังแก้ไขค้างไว้ยังไม่กด Save):** ห้ามรีเฟรชทับข้อมูลที่กำลังทำอยู่ แต่แสดงแถบแจ้งเตือนด้านบนสุดของตาราง: `"⚠️ มีการบันทึกข้อมูลใหม่จาก {lastModifyingUser.emailAddress} [คลิกเพื่อโหลดข้อมูลล่าสุด]"`
-3. **Partial Batch Update:** ทุกครั้งที่บันทึกการมาเรียนหรือบันทึกการส่งงาน ให้ใช้ `POST https://sheets.googleapis.com/v4/spreadsheets/{spreadsheetId}/values:batchUpdate` (`valueInputOption: 'RAW'`) อัปเดตเฉพาะคอลัมน์ของวันที่หรือชิ้นงานนั้นๆ ห้ามเขียนทับทั้งแผ่นงาน
+export interface VaultFile {
+  id: string;                         // UUID
+  folderId: string | null;            // null = อยู่ที่หน้าหลัก (Root)
+  title: string;                      // ชื่อไฟล์ที่ผู้ใช้ตั้ง (แก้ได้ตอนกดจัดเก็บและในคลัง)
+  docType: VaultDocType;              // ชนิดเอกสารสำหรับเลือกตัวเรนเดอร์ Preview & Exporter
+  sourceMenuId: VaultSourceMenuId;    // เมนูต้นทางที่สั่งเจน
+  sourceMenuLabel: string;            // ชื่อเมนูภาษาไทยสำหรับแสดงใน "ข้อมูลไฟล์"
+  payload: unknown;                   // Deep Clone ของ JSON เอกสารต้นฉบับ (LessonPlanData / RubricData / LongTermPlanData)
+  summaryMeta: VaultFileSummaryMeta;  // ข้อมูลย่อสำหรับแสดงบนการ์ดและค้นหา
+  generatedAt: string;                // วันเวลาที่เจนเอกสาร (ISO)
+  createdAt: string;                  // วันเวลาที่กดจัดเก็บลงคลัง (ISO)
+  updatedAt: string;                  // วันเวลาที่แก้ไข/บันทึกทับล่าสุด (ISO)
+}
+```
 
----
+**IndexedDB Schema (Dexie v1):**
+- `folders: 'id, parentId, name, createdAt, updatedAt'`
+- `files: 'id, folderId, title, docType, sourceMenuId, createdAt, updatedAt'`
 
-## 5. แก้ไขบั๊ก 1: ระบบเช็คงานเขียนข้อมูลข้ามไปคอลัมน์ X, Y แทนที่จะเริ่มที่คอลัมน์ F, G
-แก้ไขใน `src/classroom/googleSheets.ts`, `SettingsTab.ts` และ `AssignmentsTab.ts`:
-1. **สาเหตุที่ต้องแก้:** ห้ามใช้ `values.append` และห้ามใช้ `headerRow.length` (ซึ่งชีตเปล่ามีความยาว 26 ช่อง A–Z) ในการหาคอลัมน์ถัดไป รวมถึงต้องแปลงค่าคอลัมน์เริ่มต้นเป็น `Number` เสมอ (ป้องกัน String Concatenation เช่น `"5" + 1 = "51"`)
-2. **ฟังก์ชัน `findNextAvailableAssignmentColumn(sheetRows, headerRowIndex, startColIndex)`:**
-   - แปลง `startColIndex = Number(startColIndex)` เสมอ (เช่น คอลัมน์ `F` = index `5`)
-   - วนลูปตรวจสอบตั้งแต่ `col = startColIndex` เป็นต้นไป หาคอลัมน์แรกที่เซลล์หัวตาราง (`sheetRows[headerRowIndex][col]`) เป็นค่าว่าง (`""` หรือ `undefined`)
-   - หาก 1 งานใช้ 2 คอลัมน์ (เช่น F และ G) ให้ตรวจสอบว่าทั้ง `col` และ `col + 1` ว่างทั้งคู่ แล้วเขียนลงพิกัด A1-Notation ตรงๆ ด้วย `values:batchUpdate` (`valueInputOption: 'RAW'`)
-   - ตรวจสอบให้แน่ใจว่าค่า `assignmentStartCol` ที่ตั้งไว้ใน `SettingsTab.ts` ถูกบันทึกและดึงมาใช้จริงทุกครั้งใน `AssignmentsTab.ts`
-
----
-
-## 6. แก้ไขบั๊ก 2: เพิ่ม/แก้ไขรายชื่อนักเรียนในหน้าเว็บแล้วไม่ซิงก์ลง Google Sheet
-แก้ไขใน `src/classroom/googleSheets.ts` และ `src/classroom/components/SettingsTab.ts`:
-1. **สร้างฟังก์ชัน `syncStudentsToGoogleSheet(room, students)` ใน `googleSheets.ts`:**
-   - เมื่อห้องเรียนมีการเชื่อมต่อ Google Sheet (`room.sheetId` มีค่า) และผู้ใช้มีสิทธิ์ `owner` หรือ `creator`:
-   - อัปเดตรายชื่อนักเรียน (`เลขที่`, `รหัสนักเรียน`, `ชื่อ-นามสกุล`) ลงใน Google Sheet เริ่มตั้งแต่แถวถัดจาก `headerRowIndex` โดยใช้ `valueInputOption: 'RAW'`
-   - **กรณีโครงสร้างมาตรฐาน 3 แท็บ (`รายชื่อนักเรียน`, `การมาเรียน`, `การส่งงาน`):** ให้อัปเดตคอลัมน์ `A:C` (`เลขที่`, `รหัสนักเรียน`, `ชื่อ-สกุล`) ให้ตรงกันทั้ง 3 แท็บ เพื่อไม่ให้แถวนักเรียนใหม่เยื้องกับข้อมูลเช็คชื่อและการส่งงาน
-   - หากจำนวนนักเรียนใหม่น้อยกว่าจำนวนแถวเดิมใน Sheet (กรณีลบนักเรียนออก) ให้สั่ง `values:clear` เคลียร์เศษแถวเก่าด้านล่างออกด้วย
-2. **เชื่อมต่อใน `SettingsTab.ts`:**
-   - ทุกครั้งที่ครูกดเพิ่มแถวนักเรียน แก้ไขชื่อ/เลขที่ เรียงลำดับใหม่ หรือกดบันทึกใน Master Roster และห้องนั้นเปิดซิงก์ Google Sheet อยู่ ให้เรียก `syncStudentsToGoogleSheet()` ทันที พร้อมอัปเดต `lastKnownModifiedTime` และแสดง Toast แจ้งเตือนว่าบันทึกและซิงก์ลง Google Sheet สำเร็จ
+**Helper Functions ที่ต้องมีใน `src/vault/vaultDb.ts`:**
+- `deepClone<T>(data: T): T` (ใช้ `structuredClone` พร้อม fallback `JSON.parse(JSON.stringify(data))`)
+- `createFolder(name, color, parentId)` / `updateFolder(id, { name, color })`
+- `isDescendantFolder(candidateTargetId, draggedFolderId): Promise<boolean>` — **บังคับใช้ตรวจสอบก่อนย้ายโฟลเดอร์ทุกครั้ง** เพื่อป้องกันการลากโฟลเดอร์แม่เข้าไปอยู่ในโฟลเดอร์ลูก/หลานของตัวเอง (Infinite Cycle Guard)
+- `moveFileToFolder(fileId, targetFolderId)` / `moveFolderToFolder(folderId, targetParentId)`
+- `getFolderFullPath(folderId): Promise<VaultFolder[]>` — คืนอาร์เรย์ลำดับโฟลเดอร์ตั้งแต่ Root จนถึงโฟลเดอร์ปัจจุบัน สำหรับ Breadcrumb และหน้า "ข้อมูลไฟล์"
+- `countFolderDescendants(folderId): Promise<{ folderCount: number; fileCount: number }>` — นับจำนวนโฟลเดอร์ย่อยและไฟล์ทั้งหมดทุกชั้นข้างในก่อนลบ
+- `deleteFolder(folderId, deleteContents: boolean): Promise<void>`:
+  - รันภายใน Dexie Transaction (`db.transaction('rw', db.folders, db.files, ...)`)
+  - ถ้า `deleteContents === true`: ลบโฟลเดอร์นี้ + โฟลเดอร์ย่อยทุกชั้นข้างใน + ไฟล์ทั้งหมดที่อยู่ในโฟลเดอร์เหล่านั้นทิ้งถาวร
+  - ถ้า `deleteContents === false`: ลบเฉพาะโฟลเดอร์นี้ แล้วย้ายไฟล์และโฟลเดอร์ลูกชั้นแรกที่อยู่ข้างในขึ้นไปไว้ที่ `targetFolder.parentId` (หรือ `null` Root)
+- `saveFileToVault(input)` — ทำ `deepClone(input.payload)` เสมอก่อนบันทึกลง DB
+- `updateVaultFilePayload(fileId, newPayload, newTitle?)` — ทำ `deepClone(newPayload)` และอัปเดต `updatedAt`
 
 ---
 
-## 7. สร้างหน้านโยบายความเป็นส่วนตัว (`public/privacy.html`) และลิงก์ Footer
-1. **สร้างไฟล์ `public/privacy.html`** (เพื่อให้ Vite คัดลอกไปที่ `./privacy.html` ตอน Build บน GitHub Pages) คุมธีม `EDUPlan` (ฟอนต์ `Sarabun`, พื้นหลัง `#F8FAFC`, การ์ด `#FFFFFF`, ขอบ `#E2E8F0`, ปุ่ม/ลิงก์ `#2563EB`) มีเนื้อหาครบทั้ง **ภาษาไทยและภาษาอังกฤษ**:
-   - **ชื่อแอปและเว็บไซต์:** `EDUPlan` (`https://thianrawit.github.io/EDUPlan/`)
-   - **ข้อมูล Google User Data ที่เข้าถึง (ตรงตาม 5 Scopes จริง):** `openid`, `email`, `profile`, `drive.file`, `drive.appdata`
-   - **การจัดเก็บข้อมูล (Zero-Server Storage):** ข้อมูลรายชื่อนักเรียน การเช็คชื่อ และคะแนนทั้งหมดถูกเก็บเฉพาะในเบราว์เซอร์ของผู้ใช้ (IndexedDB) และ Google Drive / Google Sheets ส่วนตัวของผู้ใช้เท่านั้น ไม่มีการจัดเก็บ ขาย หรือส่งต่อข้อมูลส่วนบุคคลให้บุคคลที่สาม
-   - **Google API Services User Data Policy:** ระบุข้อความมาตรฐาน *"EDUPlan's use and transfer to any other app of information received from Google APIs will adhere to Google API Services User Data Policy, including the Limited Use requirements."*
-   - **การเพิกถอนสิทธิ์:** แจ้งวิธีถอดสิทธิ์แอปผ่าน `https://myaccount.google.com/permissions` และแสดงอีเมลติดต่อผู้พัฒนา
-2. **เพิ่มลิงก์ใน Footer ของ `index.html` และ `classroom.html`:**
-   - เพิ่ม `<a href="./privacy.html">นโยบายความเป็นส่วนตัว (Privacy Policy)</a>` ไว้ที่ส่วนท้ายสุดของทั้ง 2 หน้า
+## 2. ปุ่ม "จัดเก็บไฟล์" และ Modal ถามก่อนเซฟในทุกเมนูเจนเอกสาร (`src/vault/saveModal.ts`)
+1. **สร้าง Modal กลาง `openSaveToVaultModal(options)`:**
+   - แสดงช่องแก้ไข **ชื่อไฟล์** (ใส่ค่าเริ่มต้นอัตโนมัติจากชื่อเรื่อง/รายวิชาของเอกสารที่เจน)
+   - แสดงตัวเลือก **เลือกโฟลเดอร์ปลายทาง** แบบ Nested Tree / Indented Select แสดงโครงสร้างโฟลเดอร์ทุกระดับชั้น (เริ่มจาก `หน้าหลัก (Root)` และย่อหน้าตามระดับชั้น เช่น `└─ ม.2 / เทอม 1`)
+   - มีปุ่มลัด **`+ สร้างโฟลเดอร์ใหม่`** ภายใน Modal เพื่อให้ผู้ใช้สร้างโฟลเดอร์ใหม่ (ตั้งชื่อ + เลือกสี) แล้วเลือกเก็บเข้าโฟลเดอร์นั้นได้ทันทีโดยไม่ต้องสลับหน้า
+   - เมื่อกด **"ยืนยันการจัดเก็บ"**:
+     - ระบบทำ **Deep Clone** ก้อนข้อมูลล่าสุด (รวมถึงข้อความที่ผู้ใช้เพิ่งแก้สดบนหน้าพรีวิว `contenteditable`) แล้วบันทึกลง `eduplan_vault_db`
+     - แยกเป็นคนละไฟล์/คนละ Object กับไฟล์ตัวอย่างในหน้าเจนโดยสิ้นเชิง (แก้ไขไฟล์ในคลังทีหลังจะไม่กระทบหน้าเจน และแก้หน้าเจนต่อก็ไม่ทับไฟล์ที่เซฟไว้แล้ว)
+     - แสดง Toast แจ้งเตือนสำเร็จพร้อมปุ่มลัด `[ เปิดดูในคลังข้อมูล ]`
+
+2. **ติดตั้งปุ่ม `จัดเก็บไฟล์` ในทั้ง 4 เมนูเจนเอกสาร:**
+   - **เมนูที่ 1 (แผนการจัดการเรียนรู้ 11 หัวข้อ — `src/main.ts`):** เพิ่มปุ่ม `จัดเก็บไฟล์` บนแถบ Action ของหน้า A4 Preview (ข้างๆ ปุ่มคัดลอกทั้งแผน / ดาวน์โหลด `.docx`) -> บันทึกด้วย `docType: 'lesson_plan'`, `sourceMenuId: 'lesson_plan'`, `sourceMenuLabel: 'สร้างแผนการจัดการเรียนรู้ (11 หัวข้อ)'`
+   - **เมนูที่ 2 (เกณฑ์รูบริกสกอร์ — `src/main.ts`):** เพิ่มปุ่ม `จัดเก็บไฟล์` บนแถบ Action ของผลลัพธ์รูบริก -> บันทึกด้วย `docType: 'rubric'`, `sourceMenuId: 'rubric'`, `sourceMenuLabel: 'สร้างเกณฑ์รูบริกสกอร์'`
+   - **เมนูที่ 3 (โครงการจัดการเรียนรู้ / แผนระยะยาว — `src/longTermModule.ts`):** เพิ่มปุ่ม `จัดเก็บไฟล์` บนแถบ Action ของหน้า A4 Preview 5 ส่วน -> บันทึกด้วย `docType: 'long_term'`, `sourceMenuId: 'long_term'`, `sourceMenuLabel: 'สร้างโครงการจัดการเรียนรู้ (แผนระยะยาว)'`
+   - **เมนูที่ 4 (สร้างแผนจากโครงสร้างรายวิชา `.docx` — `src/batchStructureView.ts`):**
+     - ในหน้าพรีวิวรายแผนที่เจนเสร็จแล้ว (และบนการ์ดแผนที่สถานะ `completed`): เพิ่มปุ่ม `จัดเก็บไฟล์` เพื่อเก็บรายแผนด้วย `docType: 'lesson_plan'`, `sourceMenuId: 'batch_structure'`, `sourceMenuLabel: 'สร้างแผนจากโครงสร้างรายวิชา (.docx)'`
+     - เพิ่มปุ่ม **`จัดเก็บแผนที่เสร็จแล้วทั้งหมดเข้าคลัง`** ในหน้าสรุป Batch โดยเปิด Modal ให้เลือก/สร้างโฟลเดอร์ปลายทาง 1 ครั้ง แล้ว Deep Clone แผนที่ `completed` ทั้งหมดลงโฟลเดอร์นั้นรวดเดียว
 
 ---
 
-## 8. การตรวจสอบและส่งมอบงาน
-1. ตรวจสอบว่าไฟล์ระบบหลักของ `EduPlan AI` (`src/main.ts`, `public/data/curriculum.json`, `worker/worker.js` ฯลฯ) ไม่ถูกแก้ไข
-2. รัน `npm run build` ต้องผ่าน 100% ปราศจาก TypeScript Error และมีไฟล์ `dist/privacy.html` สร้างออกมาเรียบร้อย
-3. บันทึกสรุปไฟล์ที่สร้าง/แก้ไขและวิธีทดสอบทั้งหมดลงใน `ReviewIDE.md`
+## 3. จุดเข้า "การจัดเก็บข้อมูล" บนหน้าหลัก (`index.html`)
+- บนหน้า Home Hub (`index.html`) เพิ่มการ์ดหรือปุ่มหลัก **"การจัดเก็บข้อมูล (คลังไฟล์เอกสาร)"** ที่มองเห็นชัดและกลมกลืนกับ Card Grid เดิม (เช่น วางเป็น Card เต็มความกว้างหรือจัด Grid ให้สมมาตร พร้อมไอคอน Folder SVG สีฟ้าคราม/สเลต และตัวเลข Badge แบบเรียลไทม์แสดงจำนวน `X ไฟล์ • Y โฟลเดอร์` ที่จัดเก็บอยู่ในเครื่อง)
+- กดแล้วสลับเข้าสู่หน้า **Workspace การจัดเก็บข้อมูล (`#vault-view`)** ภายใน `index.html` พร้อมปุ่ม **"กลับหน้าหลัก"** และอัปเดตตัวเลข Badge บนหน้าหลักอัตโนมัติทุกครั้งที่มีการเพิ่ม/ลบไฟล์
+
+---
+
+## 4. หน้าจัดการไฟล์และโฟลเดอร์ (`src/vault/vaultView.ts`)
+
+### 4.1 แถบควบคุมด้านบน (Vault Toolbar)
+- ปุ่ม **`← กลับหน้าหลัก`** + หัวข้อ **"การจัดเก็บข้อมูล"**
+- ช่องค้นหา (Search Input): ค้นหาแบบเรียลไทม์จาก `ชื่อไฟล์`, `ชื่อโฟลเดอร์`, `รายวิชา`, `ระดับชั้น` (เมื่อพิมพ์ค้นหา ให้ค้นข้ามทุกโฟลเดอร์พร้อมแสดง Path โฟลเดอร์ของผลลัพธ์แต่ละไฟล์)
+- ตัวกรองตามเมนูต้นทาง (Filter Pills / Dropdown): `ทั้งหมด` | `แผนการสอน 11 หัวข้อ` | `เกณฑ์รูบริก` | `โครงการระยะยาว` | `แผนจากโครงสร้างรายวิชา`
+- ปุ่ม **`+ สร้างโฟลเดอร์`** (สร้างภายในโฟลเดอร์ที่เปิดอยู่ปัจจุบัน)
+- ปุ่ม **`สำรองข้อมูล (Export .json)`** และ **`นำเข้าข้อมูล (Import .json)`**
+
+### 4.2 แถบเส้นทางโฟลเดอร์ (Breadcrumb Navigation & Drop Zone)
+- แสดงเส้นทางโฟลเดอร์ซ้อนไม่จำกัดชั้น เช่น `หน้าหลัก > ม.2 > เทอม 1 > หน่วยที่ 1`
+- คลิกที่ระดับใดก็ได้เพื่อกระโดดกลับไปยังโฟลเดอร์นั้นทันที
+- **Drop Zone บน Breadcrumb:** ผู้ใช้สามารถลากไฟล์หรือโฟลเดอร์จากข้างในมาปล่อยลงบนชื่อโฟลเดอร์แม่หรือ `หน้าหลัก` บนแถบ Breadcrumb เพื่อย้ายไฟล์ออกมานอกโฟลเดอร์ได้ทันที
+
+### 4.3 การสร้างและตกแต่งโฟลเดอร์ (`src/vault/folderModal.ts`)
+- Modal สร้าง/แก้ไขโฟลเดอร์ ประกอบด้วย:
+  - ช่องกรอก **ชื่อโฟลเดอร์**
+  - **เลือกสีโฟลเดอร์:** จานสี Preset 10 สีมาตรฐานที่อ่านง่ายและสวย (น้ำเงิน `#2563EB`, ฟ้า `#0284C7`, เขียวมรกต `#059669`, เขียวมะนาว `#65A30D`, เหลืองอำพัน `#D97706`, ส้ม `#EA580C`, แดง `#DC2626`, ชมพู `#DB2777`, ม่วง `#7C3AED`, เทาสเลต `#475569`) **+** ช่อง `<input type="color">` ให้เลือกสีอิสระได้เอง
+  - แสดง Live Preview ไอคอนโฟลเดอร์ตามชื่อและสีที่เลือก
+- **การ์ดโฟลเดอร์:** แสดงไอคอนโฟลเดอร์ย้อมสีตามที่เลือก, แถบสี/Tint อ่อนๆ บนการ์ด, ชื่อโฟลเดอร์, จำนวนรายการข้างใน (`X โฟลเดอร์, Y ไฟล์`) และปุ่ม `⋮` มุมขวาบน (และรองรับคลิกขวาที่โฟลเดอร์ด้วยเมนู: `เปิดโฟลเดอร์`, `แก้ไขชื่อและสี`, `ย้ายโฟลเดอร์`, `ลบโฟลเดอร์`)
+
+### 4.4 ระบบลากและวาง (Drag & Drop)
+- ใช้ HTML5 Drag & Drop API (`draggable="true"`, `dragstart`, `dragover`, `dragleave`, `drop`):
+  - **ลากไฟล์ -> วางบนการ์ดโฟลเดอร์:** อัปเดต `folderId` ของไฟล์ลง `eduplan_vault_db` ทันทีและรีเฟรชหน้าจอพร้อม Toast แจ้งว่าย้ายเข้าโฟลเดอร์ไหน
+  - **ลากโฟลเดอร์ -> วางบนการ์ดโฟลเดอร์อื่น:** ตรวจสอบ `isDescendantFolder()` ก่อนย้าย ถ้าไม่เกิดลูปให้อัปเดต `parentId` ทันที (ถ้าลากเข้าตัวเองหรือโฟลเดอร์ลูกตัวเอง ให้ปฏิเสธและแจ้งเตือนสุภาพ)
+  - **ลากไฟล์/โฟลเดอร์ -> วางบน Breadcrumb Item:** ย้ายไปยังโฟลเดอร์ระดับนั้น (หรือหน้าหลัก Root)
+  - **Visual Feedback:** ขณะลากทับเป้าหมาย ให้แสดงกรอบเส้นประสีน้ำเงิน (`ring-2 ring-blue-500 bg-blue-50/60`) ชัดเจน
+
+### 4.5 เมนูคลิกขวาบนไฟล์ (Custom Context Menu — `src/vault/contextMenu.ts`)
+- ดักจับ `contextmenu` บนการ์ดไฟล์ (`e.preventDefault()`) และแสดงเมนู Custom ลอยตามพิกัดเมาส์ พร้อมคำนวณขอบจอ (`window.innerWidth` / `window.innerHeight`) ไม่ให้เมนูล้นตกขอบจอ และปิดอัตโนมัติเมื่อคลิกนอกเมนูหรือกด `Esc`
+- เพิ่มปุ่มจุดสามจุด (`⋮`) ที่มุมขวาบนของการ์ดไฟล์เพื่อเปิดเมนูชุดเดียวกันนี้รองรับมือถือและแท็บเล็ต
+- **รายการเมนูคลิกขวาบนไฟล์ (ครบทุกข้อตามสเปค):**
+  1. **`เปิดดู`** — เปิดหน้าต่างตัวอย่างเอกสาร Word (Unified Document Viewer)
+  2. **`ดาวน์โหลด (เป็น Word)`** — สั่งสร้างไฟล์ `.docx` จาก `file.payload` แล้วดาวน์โหลดลงเครื่องทันทีโดยไม่ต้องเปิดดู (เชื่อมกับ `exportToDocx` สำหรับ `lesson_plan`, `exportRubricDocx` สำหรับ `rubric`, และ `exportLongTermDocx` สำหรับ `long_term` โดยส่งชื่อไฟล์ตาม `file.title` หากฟังก์ชันรองรับหรือตั้งชื่อสอดคล้องกัน)
+  3. **`ข้อมูลไฟล์`** — เปิด Modal แสดงรายละเอียดครบถ้วน:
+     - ชื่อไฟล์
+     - เจนเมื่อวันที่และเวลา (ฟอร์แมตไทย พ.ศ. อ่านง่าย เช่น `23 พ.ย. 2569 เวลา 10:15 น.`)
+     - จัดเก็บลงคลังเมื่อ / แก้ไขล่าสุดเมื่อ
+     - เจนจากเมนูไหน (`sourceMenuLabel` พร้อม Badge สีตามเมนู)
+     - ตำแหน่งโฟลเดอร์ (แสดง Full Path เช่น `หน้าหลัก / ม.2 / เทอม 1`)
+     - รายละเอียดย่อ (`รายวิชา`, `ระดับชั้น`)
+  4. **`เปลี่ยนชื่อ / ย้ายโฟลเดอร์`** — Modal แก้ชื่อไฟล์หรือย้ายไปยังโฟลเดอร์อื่นได้สะดวก
+  5. **`ลบไฟล์`** (สีแดง) — เปิด Confirmation Modal ยืนยันก่อนลบออกจาก `eduplan_vault_db`
+
+### 4.6 การลบโฟลเดอร์แบบมีตัวเลือกเตือนไฟล์ข้างใน
+- เมื่อผู้ใช้สั่งลบโฟลเดอร์ ระบบเรียก `countFolderDescendants(folderId)` ก่อนเสมอ
+- หากโฟลเดอร์ว่างเปล่า: แสดงยืนยันลบปกติ
+- หากโฟลเดอร์มีไฟล์หรือโฟลเดอร์ย่อยอยู่ข้างใน:
+  - แสดง Modal เตือนชัดเจน: *"โฟลเดอร์ **[ชื่อโฟลเดอร์]** มีข้อมูลอยู่ข้างใน (X โฟลเดอร์ย่อย, Y ไฟล์) หากเลือกลบทั้งหมด ไฟล์ข้างในจะหายไปถาวร"*
+  - แสดง Checkbox ให้ผู้ใช้ติ๊กเลือก:
+    - `[ ] ลบไฟล์และโฟลเดอร์ย่อยข้างในทั้งหมดทิ้งถาวรด้วย` (ค่าเริ่มต้น: **ไม่ติ๊ก**)
+    - พร้อมคำอธิบายใต้ Checkbox ชัดเจน:
+      - *ถ้าไม่ติ๊ก:* จะลบเฉพาะตัวโฟลเดอร์นี้ และย้ายไฟล์/โฟลเดอร์ข้างในออกไปไว้ที่โฟลเดอร์แม่ (หรือหน้าหลัก) แทน
+      - *ถ้าติ๊ก:* จะลบโฟลเดอร์นี้พร้อมไฟล์และโฟลเดอร์ย่อยข้างในทั้งหมดทิ้งถาวร (กู้คืนไม่ได้)
+
+---
+
+## 5. หน้าเปิดดูและแก้ไขเอกสารในคลัง (`src/vault/vaultViewer.ts`)
+เมื่อผู้ใช้คลิกหรือกด `เปิดดู` ที่ไฟล์ในคลัง ให้เปิดหน้าต่างพรีวิวเต็มจอ (Document Viewer Overlay) ที่ทำงานเหมือนหน้าแสดงตัวอย่าง Word ตามปกติของเมนูต้นทางทุกประการ:
+
+1. **แถบเครื่องมือด้านบนของ Viewer:**
+   - ปุ่ม **`← กลับไปคลังไฟล์`** (หากมีข้อความที่แก้ไขค้างไว้แล้วไม่ได้กดบันทึก ให้เด้งเตือน *"มีการแก้ไขที่ยังไม่ได้บันทึก ต้องการออกโดยไม่บันทึกหรือไม่?"*)
+   - ชื่อไฟล์ (แสดงป้าย `• มีการแก้ไขยังไม่บันทึก` เมื่อมีการพิมพ์แก้) + ป้ายระบุเมนูต้นทาง
+   - ปุ่ม **`บันทึกทับไฟล์เดิม`** (สีน้ำเงินหลัก — อัปเดต `payload` ที่แก้ไขแล้วลง `eduplan_vault_db` พร้อมอัปเดต `updatedAt` และแจ้งเตือนบันทึกสำเร็จ โดย **ห้ามกระทบ State ของหน้าเจนหลัก**)
+   - ปุ่ม **`คัดลอกทั้งหมด (สำหรับ Word)`**
+   - ปุ่ม **`พิมพ์ / PDF`** (`window.print()` พร้อม `@media print` ให้พิมพ์เฉพาะกระดาษ A4 ใน Viewer ไม่ติดพื้นหลังคลังไฟล์)
+   - ปุ่ม **`ดาวน์โหลด Word (.docx)`** (ใช้ข้อมูลล่าสุดที่เพิ่งแก้ไขใน Viewer)
+
+2. **การเรนเดอร์ตัวอย่างเอกสาร A4 ตาม `docType` (รองรับคัดลอกทีละส่วน + แก้ไขสด):**
+   - **`docType === 'lesson_plan'` (รวมทั้งจากเมนูแผน 11 หัวข้อ และเมนูสร้างแผนจากโครงสร้างรายวิชา):**
+     - แสดงกระดาษ A4 เสมือนจริงฟอนต์ `TH SarabunPSK` ครบส่วนหัว + หัวข้อ 1 ถึง 11 + ตารางข้อ 9 + บันทึกหลังสอนข้อ 11
+     - ทุกหัวข้อแก้ไขข้อความสดได้ (`contenteditable="true"`) และซิงก์กลับเข้า `workingPayload` ของ Viewer เมื่อพิมพ์แก้ไข
+     - มีปุ่ม **`คัดลอกหัวข้อนี้`** ประจำทุกหัวข้อ 1–11 (เรียกใช้ `getSectionCopyContent` + `copyRichText` จาก `src/exporter.ts`)
+     - ปุ่มคัดลอกทั้งหมดเรียก `buildFullPlanHtml` + `buildFullPlanPlainText` + `copyRichText`
+     - ปุ่มดาวน์โหลด Word เรียก `exportToDocx(workingPayload)`
+   - **`docType === 'rubric'`:**
+     - แสดงตารางเกณฑ์รูบริก K-P-A และตารางเกณฑ์การตัดสินในรูปแบบกระดาษ A4 ฟอนต์ `TH SarabunPSK` แบบแก้ไขข้อความสดได้
+     - มีปุ่ม **`คัดลอกทั้งหมด`** และปุ่ม **`คัดลอกทีละส่วน`** (เช่น แยกคัดลอกเฉพาะมิติความรู้ K, มิติทักษะ P, มิติคุณลักษณะ A, หรือตารางเกณฑ์การตัดสิน) เป็น Rich-Text HTML Table สำหรับวางใน Word
+     - ปุ่มดาวน์โหลด Word เรียกฟังก์ชัน Export `.docx` จาก `src/rubricExporter.ts`
+   - **`docType === 'long_term'`:**
+     - แสดงกระดาษ A4 เสมือนจริงครบทั้ง 5 ส่วนมาตรฐานราชการแบบแก้ไขสดได้ (`contenteditable`)
+     - มีปุ่ม **`คัดลอกทั้งหมด`** และปุ่ม **`คัดลอกทีละส่วน`** (แยกปุ่มคัดลอกประจำส่วนที่ 1 ถึง ส่วนที่ 5 เป็น Rich-Text HTML ลง Word)
+     - ปุ่มดาวน์โหลด Word เรียกฟังก์ชัน Export `.docx` จาก `src/longTermExporter.ts`
+   - *หมายเหตุสำคัญด้านวิศวกรรม:* ให้ตรวจดูฟังก์ชันเรนเดอร์ HTML/DOM เดิมใน `src/main.ts` และ `src/longTermModule.ts` หากสามารถแยกเป็น Pure Helper Function ที่รับ `(containerEl, data, callbacks)` มาใช้ร่วมกันได้จะช่วยลดโค้ดซ้ำซ้อนและรับประกันว่าหน้าพรีวิวในคลังจะตรงกับหน้าเจน 100%
+
+---
+
+## 6. ระบบสำรองและนำเข้าข้อมูล (Export / Import Backup `.json` — `src/vault/vaultBackup.ts`)
+- **Export Backup (`.json`):**
+  - ดึงข้อมูลทั้งหมดจาก `eduplan_vault_db.folders` และ `eduplan_vault_db.files`
+  - ห่อหุ้มเป็น JSON มาตรฐาน:
+    ```json
+    {
+      "app": "eduplan-vault",
+      "schemaVersion": 1,
+      "exportedAt": "2026-11-23T...",
+      "folders": [],
+      "files": []
+    }
+    ```
+  - สั่งดาวน์โหลดเป็นไฟล์ชื่อ `EduPlan_Vault_Backup_YYYY-MM-DD.json` ผ่าน `saveAs` (`file-saver`)
+- **Import Backup (`.json`):**
+  - เปิด File Picker รับเฉพาะ `.json` -> ตรวจสอบความถูกต้องของโครงสร้าง (`app === 'eduplan-vault'`, `Array.isArray(folders)`, `Array.isArray(files)`) หากไฟล์ไม่ถูกต้องให้แจ้งเตือนภาษาไทยชัดเจนโดยไม่ทำให้ข้อมูลเดิมเสียหาย
+  - แสดง Modal สรุปไฟล์ที่พบ (`พบ X โฟลเดอร์ และ Y ไฟล์`) พร้อมให้เลือก 2 โหมด:
+    1. **นำเข้าเพิ่มร่วมกับของเดิม (Merge — แนะนำ):** เพิ่มไฟล์และโฟลเดอร์จากไฟล์ Backup เข้ามาโดยไม่ลบของเดิม (หากพบ ID ซ้ำให้เจน UUID ใหม่และรีแมป `parentId` / `folderId` ให้สัมพันธ์กันครบถ้วน)
+    2. **เขียนทับข้อมูลในคลังทั้งหมด (Replace):** ล้างข้อมูลเก่าใน `eduplan_vault_db` แล้วแทนที่ด้วยไฟล์ Backup ทั้งหมด (ขึ้นข้อความเตือนสีแดงก่อนยืนยัน)
+
+---
+
+## 7. โครงสร้างไฟล์ที่ต้องสร้างและแก้ไข
+```text
+src/
+└── vault/
+    ├── vaultDb.ts         # Dexie eduplan_vault_db (folders, files), Deep Clone, Cycle Guard, Recursive Delete
+    ├── vaultBackup.ts     # Export / Import Backup .json (Merge & Replace modes + Schema Validation)
+    ├── saveModal.ts       # Modal ถามชื่อไฟล์ + เลือก/สร้างโฟลเดอร์ปลายทาง (เรียกใช้จากทั้ง 4 เมนู + Batch)
+    ├── folderModal.ts     # Modal สร้าง/ตกแต่งชื่อและสีโฟลเดอร์ + Modal ยืนยันลบโฟลเดอร์แบบมี Checkbox
+    ├── contextMenu.ts     # Custom Right-Click Context Menu บนไฟล์และโฟลเดอร์ + File Info Modal
+    ├── vaultViewer.ts     # Unified A4 Word Preview & Editor (คัดลอกทั้งหมด/ทีละส่วน, บันทึกทับ, โหลด .docx)
+    ├── vaultView.ts       # หน้าคลังจัดเก็บข้อมูลหลัก (Breadcrumb, Drag & Drop, Search, Filter, Folder/File Grid)
+    └── vault.css          # สไตล์เฉพาะคลังไฟล์, Drag Highlight, Context Menu & @media print สำหรับ Viewer
+```
+ไฟล์เดิมที่อนุญาตให้แก้ไขเฉพาะจุดเชื่อมต่อ:
+- `index.html`: เพิ่มการ์ด/ปุ่ม "การจัดเก็บข้อมูล" บน Home Hub, Container `#vault-view` และปุ่ม "จัดเก็บไฟล์" ในแถบพรีวิวที่เกี่ยวข้อง
+- `src/main.ts`, `src/longTermModule.ts`, `src/batchStructureView.ts`: ผูกปุ่ม "จัดเก็บไฟล์" (และ "จัดเก็บทั้งหมด" ใน Batch) เข้ากับ `openSaveToVaultModal` และอัปเดตตัวเลข Badge บนหน้าหลัก
+- `src/exporter.ts`, `src/rubricExporter.ts`, `src/longTermExporter.ts`: (เฉพาะกรณีจำเป็น) Export ฟังก์ชันช่วยจัดรูปแบบ/ดาวน์โหลดเพื่อให้ `vaultViewer.ts` และ `contextMenu.ts` เรียกใช้ได้โดยตรงโดยไม่ซ้ำซ้อน
+
+---
+
+## 8. เกณฑ์การตรวจสอบและส่งมอบงาน (Verification Checklist)
+1. รัน `npm.cmd run build` ต้องผ่าน 100% ปราศจาก TypeScript / Vite Error
+2. ทดสอบครบทุก Flow:
+   - เจนเอกสารจากทั้ง 4 เมนู -> กด `จัดเก็บไฟล์` -> แก้ชื่อ + เลือก/สร้างโฟลเดอร์ -> ตรวจสอบว่าเข้าคลังถูกต้อง
+   - สร้างโฟลเดอร์ซ้อน 3 ชั้น + เปลี่ยนชื่อและสี + ลากไฟล์เข้าโฟลเดอร์ + ลากไฟล์ออกทาง Breadcrumb + ทดสอบลากโฟลเดอร์แม่ใส่โฟลเดอร์ลูกต้องถูกบล็อก
+   - คลิกขวาไฟล์ทดสอบครบ 4 เมนูหลัก (`เปิดดู`, `ดาวน์โหลด Word`, `ข้อมูลไฟล์` แสดงวันที่และเมนูต้นทางถูก, `ลบไฟล์`) + ทดสอบปุ่ม `⋮`
+   - กด `เปิดดู` ไฟล์ในคลัง -> ทดสอบ `คัดลอกทั้งหมด`, `คัดลอกทีละส่วน`, `ดาวน์โหลด Word (.docx)` และแก้ไขข้อความแล้วกด `บันทึกทับไฟล์เดิม` -> กลับไปเช็กหน้าเจนเดิมต้องไม่โดนแก้ไขตาม
+   - ทดสอบลบโฟลเดอร์ที่มีไฟล์ข้างในทั้งแบบ **ไม่ติ๊กลบไฟล์ข้างใน** (ไฟล์ต้องดีดออกมา) และแบบ **ติ๊กลบทั้งหมด** (ไฟล์และโฟลเดอร์ลูกต้องหายหมด)
+   - ทดสอบ Export `.json` แล้ว Import กลับทั้งโหมด Merge และ Replace
+3. บันทึกสรุปรายละเอียดการพัฒนาและผลตรวจสอบลงใน `ReviewIDE.md`

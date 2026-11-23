@@ -715,25 +715,35 @@ export function generateStandardLessonPlan(input: LessonPlanInput): LessonPlanDa
 /**
  * จัดรูปแบบกิจกรรมการเรียนรู้เป็น HTML สำหรับหน้าพรีวิว (Line-by-line parsing ตามระเบียบสารบรรณ)
  */
+function escapeActivityHtml(str: string): string {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 export function formatActivitiesToHtml(text: string): string {
   if (!text) return '<div class="pl-0 text-gray-700 my-0.5 text-left">-</div>';
   const lines = text.split('\n');
   return lines.map(rawLine => {
     const line = rawLine.trim().replace(/^[\t\s#*-]+/, '').replace(/[*_]+$/, '').trim();
     if (!line) return '';
+    const safeLine = escapeActivityHtml(line);
 
     // ตรวจจับขั้นหลัก เช่น "1. ขั้น...", "2. ขั้น...", "3. ขั้น..."
     if (/^[1-9]\.\s*ขั้น/.test(line) || /^[1-9]\.\s+[^\d]/.test(line)) {
-      return `<div class="font-bold text-gray-900 mt-4 mb-1 pl-0 text-left text-base">${line}</div>`;
+      return `<div class="font-bold text-gray-900 mt-4 mb-1 pl-0 text-left text-base">${safeLine}</div>`;
     }
 
     // ตรวจจับข้อย่อย เช่น "1.1", "2.1", "3.2"
     if (/^[1-9]\.[0-9]+/.test(line)) {
-      return `<div class="pl-6 md:pl-8 text-gray-800 my-1 leading-relaxed text-left" style="text-indent: -1.5rem; margin-left: 1.5rem;">${line}</div>`;
+      return `<div class="pl-6 md:pl-8 text-gray-800 my-1 leading-relaxed text-left" style="text-indent: -1.5rem; margin-left: 1.5rem;">${safeLine}</div>`;
     }
 
     // บรรทัดอธิบายทั่วไป
-    return `<div class="pl-8 text-gray-700 my-0.5 text-left">${line}</div>`;
+    return `<div class="pl-8 text-gray-700 my-0.5 text-left">${safeLine}</div>`;
   }).join('');
 }
 

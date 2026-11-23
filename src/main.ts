@@ -8,6 +8,7 @@
  */
 
 import './style.css';
+import './vault/vault.css';
 import {
   loadCurriculum,
   getGradeLevels,
@@ -86,12 +87,14 @@ import {
 import mammoth from 'mammoth';
 import { longTermController } from './longTermModule';
 import { batchStructureController } from './batchStructureView';
+import { vaultController } from './vault/vaultView';
+import { configureVaultNavigation, openSaveToVaultModal } from './vault/saveModal';
 
 // ============================================================
 // State
 // ============================================================
 interface AppState {
-  mainView: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | 'batch-structure';
+  mainView: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | 'batch-structure' | 'vault';
   view: 'choice' | 'wizard' | 'allinone';
   currentStep: number; // 1 to 10
   gradeId: string;
@@ -484,13 +487,14 @@ function showModal(title: string, message: string, onYes: () => void, onNo: () =
 // ============================================================
 // Navigation & Views
 // ============================================================
-function switchMainView(view: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | 'batch-structure') {
+function switchMainView(view: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | 'batch-structure' | 'vault') {
   state.mainView = view;
   const homeEl = document.getElementById('home-section');
   const lessonPlanEl = document.getElementById('lesson-plan-section');
   const rubricEl = document.getElementById('rubric-section');
   const longTermEl = document.getElementById('longterm-section');
   const batchStructureEl = document.getElementById('batch-structure-section');
+  const vaultEl = document.getElementById('vault-view');
   const backHomeBtn = document.getElementById('btn-back-home');
   const navBadge = document.getElementById('nav-mode-badge');
   const navSubtitle = document.getElementById('nav-mode-subtitle');
@@ -500,6 +504,7 @@ function switchMainView(view: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | '
   if (rubricEl) rubricEl.classList.toggle('hidden', view !== 'rubric');
   if (longTermEl) longTermEl.classList.toggle('hidden', view !== 'longterm');
   if (batchStructureEl) batchStructureEl.classList.toggle('hidden', view !== 'batch-structure');
+  if (vaultEl) vaultEl.classList.toggle('hidden', view !== 'vault');
 
   if (backHomeBtn) {
     if (view === 'home') {
@@ -514,6 +519,7 @@ function switchMainView(view: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | '
   if (view === 'home') {
     if (navBadge) navBadge.textContent = 'มาตรฐาน วPA';
     if (navSubtitle) navSubtitle.textContent = 'ระบบช่วยจัดการเรียนรู้อัจฉริยะ';
+    void vaultController.refreshHomeBadge();
     scrollToTarget(0, 0);
   } else if (view === 'lesson-plan') {
     if (navBadge) navBadge.textContent = 'สร้างแผนการสอน';
@@ -532,6 +538,11 @@ function switchMainView(view: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | '
     if (navBadge) navBadge.textContent = 'สร้างแผนจากโครงสร้าง (.docx)';
     if (navSubtitle) navSubtitle.textContent = 'วิเคราะห์โครงสร้างรายวิชาและสร้างแผนแบบชุด (BYOK • โหมดด่วน)';
     batchStructureController.renderWorkspace();
+    scrollToTarget(0, 0);
+  } else if (view === 'vault') {
+    if (navBadge) navBadge.textContent = 'การจัดเก็บข้อมูล';
+    if (navSubtitle) navSubtitle.textContent = 'คลังไฟล์เอกสารส่วนตัวในเครื่อง (Local Document Vault)';
+    void vaultController.open();
     scrollToTarget(0, 0);
   }
 }
@@ -2391,6 +2402,38 @@ function handlePrint() {
   window.print();
 }
 
+function handleSaveLessonPlanToVault() {
+  // บังคับ blur element contenteditable ที่กำลังโฟกัส เพื่อให้ blur listener ซิงก์ค่าล่าสุดลง state.lessonPlanData
+  if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+    document.activeElement.blur();
+  }
+  if (!state.lessonPlanData) {
+    showToast('ยังไม่มีแผนการสอนที่จะจัดเก็บ กรุณาสร้างแผนก่อน', 'error');
+    return;
+  }
+  const lp = state.lessonPlanData;
+  const defaultTitle = [
+    lp.plan_name || 'แผนการจัดการเรียนรู้',
+    lp.topic ? `เรื่อง ${lp.topic}` : '',
+    lp.grade ? `(${lp.grade})` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  void openSaveToVaultModal({
+    defaultTitle,
+    docType: 'lesson_plan',
+    sourceMenuId: 'lesson_plan',
+    sourceMenuLabel: 'สร้างแผนการจัดการเรียนรู้ (11 หัวข้อ)',
+    payload: lp,
+    summaryMeta: {
+      subject: lp.subject || lp.course_name || undefined,
+      grade: lp.grade || undefined,
+      topic: lp.topic || undefined,
+    },
+  });
+}
+
 // ============================================================
 // LocalStorage Autosave
 // ============================================================
@@ -3285,20 +3328,20 @@ function renderRubricPreview(data: RubricData) {
   if (tableWrapper) {
     const headerCols = [
       '<th class="border border-slate-900 bg-slate-50 px-3 py-2 text-center font-bold text-sm text-slate-900 w-1/4">ประเด็นการประเมิน</th>',
-      ...data.scaleLabels.map(lbl => `<th class="border border-slate-900 bg-slate-50 px-3 py-2 text-center font-bold text-sm text-slate-900">${lbl}</th>`)
+      ...data.scaleLabels.map(lbl => `<th class="border border-slate-900 bg-slate-50 px-3 py-2 text-center font-bold text-sm text-slate-900">${escapeHtml(lbl)}</th>`)
     ].join('');
 
     const bodyRows = data.criteria.map((crit, idx) => {
       const descCells = scaleInfo.keys.map(k => {
         const desc = crit.descriptors[k] || '-';
-        return `<td class="rubric-cell border border-slate-900 p-2.5 text-xs sm:text-sm text-slate-800 align-top focus:bg-amber-50 focus:outline-none" contenteditable="true" data-row="${idx}" data-key="${k}">${desc}</td>`;
+        return `<td class="rubric-cell border border-slate-900 p-2.5 text-xs sm:text-sm text-slate-800 align-top focus:bg-amber-50 focus:outline-none" contenteditable="true" data-row="${idx}" data-key="${escapeHtml(k)}">${escapeHtml(desc)}</td>`;
       }).join('');
 
       return `
         <tr>
           <td class="rubric-cell-aspect border border-slate-900 p-2.5 text-xs sm:text-sm text-slate-900 align-top focus:bg-amber-50 focus:outline-none" contenteditable="true" data-row="${idx}">
-            <div class="font-bold text-slate-900">${crit.aspect}</div>
-            ${crit.target ? `<div class="text-xs text-slate-600 italic mt-1 font-normal">${crit.target}</div>` : ''}
+            <div class="font-bold text-slate-900">${escapeHtml(crit.aspect)}</div>
+            ${crit.target ? `<div class="text-xs text-slate-600 italic mt-1 font-normal">${escapeHtml(crit.target)}</div>` : ''}
           </td>
           ${descCells}
         </tr>
@@ -3624,6 +3667,27 @@ function setupRubricModule() {
     });
   }
 
+  // 5.1 Save Rubric to Vault Button
+  const saveRubricVaultBtn = document.getElementById('btn-save-rubric-vault');
+  if (saveRubricVaultBtn) {
+    saveRubricVaultBtn.addEventListener('click', () => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+        document.activeElement.blur();
+      }
+      const data = getRubricDataFromDOM();
+      void openSaveToVaultModal({
+        defaultTitle: data.title || 'เกณฑ์การประเมินการเรียนรู้ (Rubric Assessment)',
+        docType: 'rubric',
+        sourceMenuId: 'rubric',
+        sourceMenuLabel: 'สร้างเกณฑ์รูบริกสกอร์',
+        payload: data,
+        summaryMeta: {
+          topic: data.title || undefined,
+        },
+      });
+    });
+  }
+
   // 6. Navigation Hub Buttons
   document.getElementById('btn-nav-lesson-plan')?.addEventListener('click', () => {
     switchMainView('lesson-plan');
@@ -3641,7 +3705,15 @@ function setupRubricModule() {
     batchStructureController.checkByokAndEnter();
   });
 
+  document.getElementById('btn-nav-vault')?.addEventListener('click', () => {
+    switchMainView('vault');
+  });
+
   document.getElementById('btn-back-home')?.addEventListener('click', () => {
+    if (state.mainView === 'vault') {
+      vaultController.goBack();
+      return;
+    }
     switchMainView('home');
   });
 }
@@ -3782,7 +3854,8 @@ async function init() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
-  // Export & Print buttons
+  // Export & Print & Save-to-Vault buttons
+  document.getElementById('btn-save-lesson-vault')?.addEventListener('click', handleSaveLessonPlanToVault);
   document.getElementById('btn-copy-all')?.addEventListener('click', handleCopyAll);
   document.getElementById('btn-export-docx')?.addEventListener('click', handleExportDocx);
   document.getElementById('btn-print')?.addEventListener('click', handlePrint);
@@ -3813,6 +3886,15 @@ async function init() {
 
   // Batch Course Structure (.docx) Module Setup
   await batchStructureController.init({ switchMainView, showToast });
+
+  // Local Document Vault Module Setup
+  vaultController.init({
+    onBackHome: () => switchMainView('home'),
+  });
+  configureVaultNavigation(targetFolderId => {
+    switchMainView('vault');
+    void vaultController.open(targetFolderId);
+  });
 
   // Restore Draft if exists
   const hasDraft = loadDraftFromLocalStorage();

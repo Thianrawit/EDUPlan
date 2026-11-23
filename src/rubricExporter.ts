@@ -311,7 +311,7 @@ export function createScoringGuideDocxTable(data: RubricData): Table {
 /**
  * ส่งออกไฟล์ Word (.docx) เกณฑ์รูบริกสกอร์ พร้อมจัดรูปแบบมาตรฐานราชการ
  */
-export async function exportRubricToDocx(data: RubricData): Promise<void> {
+export async function exportRubricToDocx(data: RubricData, customFilename?: string): Promise<void> {
   const doc = new Document({
     sections: [
       {
@@ -354,10 +354,12 @@ export async function exportRubricToDocx(data: RubricData): Promise<void> {
   });
 
   const blob = await Packer.toBlob(doc);
-  const cleanTitle = (data.title || 'Rubric_Assessment')
+  const rawTitle = (customFilename && customFilename.trim()) ? customFilename.trim() : (data.title || 'Rubric_Assessment');
+  const cleanTitle = rawTitle
     .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\.docx$/i, '')
     .trim()
-    .substring(0, 50);
+    .substring(0, 120) || 'Rubric_Assessment';
   saveAs(blob, `${cleanTitle}.docx`);
 }
 
@@ -454,4 +456,85 @@ export async function copyRubricToClipboard(data: RubricData): Promise<boolean> 
   const html = buildRubricClipboardHtml(data);
   const plainText = buildRubricPlainText(data);
   return copyRichText(html, plainText);
+}
+
+/**
+ * สร้าง Rich-Text HTML และ Plain Text สำหรับคัดลอกเกณฑ์รูบริกเฉพาะประเด็น (ทีละส่วน เช่น K, P, A)
+ */
+export function getRubricCriterionCopyContent(
+  data: RubricData,
+  criterionIndex: number
+): { html: string; plainText: string } {
+  const crit = data.criteria[criterionIndex];
+  if (!crit) return { html: '', plainText: '' };
+
+  const scaleInfo = getRubricScaleInfo(data.levelCount);
+  const headerCells = [
+    '<th style="border: 1px solid #000; padding: 6px 8px; font-weight: bold; text-align: center; background-color: #f8fafc; width: 25%;">ประเด็นการประเมิน</th>',
+    ...data.scaleLabels.map(
+      lbl => `<th style="border: 1px solid #000; padding: 6px 8px; font-weight: bold; text-align: center; background-color: #f8fafc;">${escapeHtml(lbl)}</th>`
+    ),
+  ].join('');
+
+  const targetHtml = crit.target
+    ? `<br/><span style="font-size: 14pt; color: #475569; font-style: italic;">${escapeHtml(crit.target)}</span>`
+    : '';
+  const descCells = scaleInfo.keys
+    .map(k => `<td style="border: 1px solid #000; padding: 6px 8px; vertical-align: top; text-align: left;">${escapeHtml(crit.descriptors[k] || '-')}</td>`)
+    .join('');
+
+  const html = `
+    <div style="font-family: 'TH SarabunPSK', 'TH Sarabun PSK', Sarabun, sans-serif; font-size: 16pt; color: #000;">
+      <table style="border-collapse: collapse; width: 100%; border: 1px solid #000; font-family: 'TH SarabunPSK', 'TH Sarabun PSK', Sarabun, sans-serif; font-size: 16pt;">
+        <thead><tr>${headerCells}</tr></thead>
+        <tbody>
+          <tr>
+            <td style="border: 1px solid #000; padding: 6px 8px; vertical-align: top; font-weight: bold; text-align: left;">
+              ${escapeHtml(crit.aspect)}${targetHtml}
+            </td>
+            ${descCells}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  `.trim();
+
+  const descList = scaleInfo.keys.map(k => crit.descriptors[k] || '-');
+  const aspectText = crit.target ? `${crit.aspect} (${crit.target})` : crit.aspect;
+  const plainText = `ประเด็นการประเมิน\t${data.scaleLabels.join('\t')}\n${aspectText}\t${descList.join('\t')}`;
+
+  return { html, plainText };
+}
+
+/**
+ * สร้าง Rich-Text HTML และ Plain Text สำหรับคัดลอกเฉพาะตารางเกณฑ์การให้คะแนน
+ */
+export function getRubricGuideCopyContent(data: RubricData): { html: string; plainText: string } {
+  const scaleInfo = getRubricScaleInfo(data.levelCount);
+  const guideRows = scaleInfo.guideEntries
+    .map(
+      entry => `
+      <tr>
+        <td style="border: none; padding: 2px 8px; width: 120px;">คะแนน ${entry.score}</td>
+        <td style="border: none; padding: 2px 8px; width: 80px; text-align: center;">หมายถึง</td>
+        <td style="border: none; padding: 2px 8px; font-weight: bold;">${escapeHtml(entry.label)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const html = `
+    <div style="font-family: 'TH SarabunPSK', 'TH Sarabun PSK', Sarabun, sans-serif; font-size: 16pt; color: #000;">
+      <p style="font-weight: bold; margin-bottom: 6px;">เกณฑ์การให้คะแนน</p>
+      <table style="border-collapse: collapse; border: none; font-family: 'TH SarabunPSK', 'TH Sarabun PSK', Sarabun, sans-serif; font-size: 16pt; margin-left: 16px;">
+        <tbody>${guideRows}</tbody>
+      </table>
+    </div>
+  `.trim();
+
+  const plainLines = ['เกณฑ์การให้คะแนน'];
+  scaleInfo.guideEntries.forEach(entry => {
+    plainLines.push(`  คะแนน ${entry.score}\tหมายถึง\t${entry.label}`);
+  });
+
+  return { html, plainText: plainLines.join('\n') };
 }

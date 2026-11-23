@@ -40,6 +40,7 @@ import {
 } from './longTermExporter';
 import { callGemini, isByokEnabled, getStoredApiKey } from './gemini';
 import { sendTelemetry } from './telemetry';
+import { openSaveToVaultModal } from './vault/saveModal';
 
 export interface LongTermModuleCallbacks {
   startStopwatch: (title?: string, steps?: string[]) => void;
@@ -48,6 +49,15 @@ export interface LongTermModuleCallbacks {
 }
 
 const STORAGE_KEY_LONGTERM_DRAFT = 'eduplan_longterm_draft';
+
+function escapeLtHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
 
 // ค่าเริ่มต้นของ Input
 const defaultInputs: LongTermPlanInput = {
@@ -384,6 +394,37 @@ class LongTermController {
 
     document.getElementById('lt-btn-refine')?.addEventListener('click', () => {
       this.executeAIRefine();
+    });
+
+    document.getElementById('lt-btn-save-vault')?.addEventListener('click', () => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+        document.activeElement.blur();
+      }
+      const data = this.getPlanDataFromDOM();
+      if (!data) {
+        this.callbacks?.showToast('ยังไม่มีข้อมูลโครงการสำหรับจัดเก็บ กรุณาสร้างโครงการก่อน', 'error');
+        return;
+      }
+      const defaultTitle = [
+        'โครงการจัดการเรียนรู้',
+        data.courseCode || '',
+        data.courseName || '',
+        data.gradeName ? `(${data.gradeName})` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      void openSaveToVaultModal({
+        defaultTitle,
+        docType: 'long_term',
+        sourceMenuId: 'long_term',
+        sourceMenuLabel: 'สร้างโครงการจัดการเรียนรู้ (แผนระยะยาว)',
+        payload: data,
+        summaryMeta: {
+          subject: data.courseName || data.subjectGroupName || undefined,
+          grade: data.gradeName || undefined,
+          courseCode: data.courseCode || undefined,
+        },
+      });
     });
 
     document.getElementById('lt-btn-copy-word')?.addEventListener('click', async () => {
@@ -996,45 +1037,45 @@ class LongTermController {
           
           <table class="w-full mb-3 border-none text-left" style="border: none !important; font-size: 16pt;">
             <tr style="border: none !important;">
-              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h1">กลุ่มสาระการเรียนรู้${data.subjectGroupName} รายวิชา${data.courseName}</td>
-              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h2">รหัสวิชา ${data.courseCode}</td>
+              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h1">กลุ่มสาระการเรียนรู้${escapeLtHtml(data.subjectGroupName)} รายวิชา${escapeLtHtml(data.courseName)}</td>
+              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h2">รหัสวิชา ${escapeLtHtml(data.courseCode)}</td>
             </tr>
             <tr style="border: none !important;">
-              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h3">ชั้น${data.gradeName}</td>
-              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h4">จำนวน ${data.totalHours} ชั่วโมง</td>
+              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h3">ชั้น${escapeLtHtml(data.gradeName)}</td>
+              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h4">จำนวน ${escapeLtHtml(data.totalHours)} ชั่วโมง</td>
             </tr>
             <tr style="border: none !important;">
-              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h5">ภาคเรียนที่ ${data.semester} ปีการศึกษา ${data.academicYear}</td>
-              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h6">จำนวน ${data.totalCredits} หน่วยกิต</td>
+              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h5">ภาคเรียนที่ ${escapeLtHtml(data.semester)} ปีการศึกษา ${escapeLtHtml(data.academicYear)}</td>
+              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;" contenteditable="true" id="lt-dom-p1-h6">จำนวน ${escapeLtHtml(data.totalCredits)} หน่วยกิต</td>
             </tr>
           </table>
 
           <div class="space-y-3 mt-4 text-justify" style="font-size: 16pt; line-height: 1.35;">
-            <p class="indent-8" contenteditable="true" id="lt-dom-para1" style="font-size: 16pt; text-indent: 1.25cm;">${data.courseDescriptionPara1}</p>
-            <p class="indent-8" contenteditable="true" id="lt-dom-para2" style="font-size: 16pt; text-indent: 1.25cm;">${data.courseDescriptionPara2}</p>
+            <p class="indent-8" contenteditable="true" id="lt-dom-para1" style="font-size: 16pt; text-indent: 1.25cm;">${escapeLtHtml(data.courseDescriptionPara1)}</p>
+            <p class="indent-8" contenteditable="true" id="lt-dom-para2" style="font-size: 16pt; text-indent: 1.25cm;">${escapeLtHtml(data.courseDescriptionPara2)}</p>
           </div>
 
           <div class="mt-4" style="font-size: 16pt;">
             <h2 class="font-bold mb-2" style="font-size: 16pt; color: #000;">ตัวชี้วัด</h2>
             <div id="lt-dom-indicators-container" class="space-y-1" style="font-size: 16pt;">
-              ${(data.indicatorsList || []).map(ind => `<p class="indent-6" contenteditable="true" style="font-size: 16pt; text-indent: 0.8cm;">${ind}</p>`).join('')}
+              ${(data.indicatorsList || []).map(ind => `<p class="indent-6" contenteditable="true" style="font-size: 16pt; text-indent: 0.8cm;">${escapeLtHtml(ind)}</p>`).join('')}
             </div>
-            <p class="font-bold mt-2" contenteditable="true" id="lt-dom-total-ind-text" style="font-size: 16pt;">รวม ${data.totalIndicatorsCount || data.indicatorsList?.length || 0} ตัวชี้วัด</p>
+            <p class="font-bold mt-2" contenteditable="true" id="lt-dom-total-ind-text" style="font-size: 16pt;">รวม ${escapeLtHtml(data.totalIndicatorsCount || data.indicatorsList?.length || 0)} ตัวชี้วัด</p>
           </div>
 
           <div class="mt-4 space-y-2" style="font-size: 16pt;">
             <h2 class="font-bold" style="font-size: 16pt; color: #000;">จุดประสงค์ด้านการเรียนรู้</h2>
             <div>
               <p class="font-bold" style="font-size: 16pt;">ด้านความรู้ (K)</p>
-              <div class="indent-4 whitespace-pre-line" contenteditable="true" id="lt-dom-k" style="font-size: 16pt; padding-left: 0.8cm;">${data.kObjective}</div>
+              <div class="indent-4 whitespace-pre-line" contenteditable="true" id="lt-dom-k" style="font-size: 16pt; padding-left: 0.8cm;">${escapeLtHtml(data.kObjective)}</div>
             </div>
             <div>
               <p class="font-bold" style="font-size: 16pt;">ทักษะกระบวนการ (P)</p>
-              <div class="indent-4 whitespace-pre-line" contenteditable="true" id="lt-dom-p" style="font-size: 16pt; padding-left: 0.8cm;">${data.pObjective}</div>
+              <div class="indent-4 whitespace-pre-line" contenteditable="true" id="lt-dom-p" style="font-size: 16pt; padding-left: 0.8cm;">${escapeLtHtml(data.pObjective)}</div>
             </div>
             <div>
               <p class="font-bold" style="font-size: 16pt;">ด้านคุณลักษณะ (A)</p>
-              <div class="indent-4 whitespace-pre-line" contenteditable="true" id="lt-dom-a" style="font-size: 16pt; padding-left: 0.8cm;">${data.aObjective}</div>
+              <div class="indent-4 whitespace-pre-line" contenteditable="true" id="lt-dom-a" style="font-size: 16pt; padding-left: 0.8cm;">${escapeLtHtml(data.aObjective)}</div>
             </div>
           </div>
         </div>
@@ -1049,16 +1090,16 @@ class LongTermController {
           
           <table class="w-full mb-3 border-none text-left" style="border: none !important; font-size: 16pt;">
             <tr style="border: none !important;">
-              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;">กลุ่มสาระการเรียนรู้${data.subjectGroupName} รายวิชา${data.courseName}</td>
-              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;">รหัสวิชา ${data.courseCode}</td>
+              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;">กลุ่มสาระการเรียนรู้${escapeLtHtml(data.subjectGroupName)} รายวิชา${escapeLtHtml(data.courseName)}</td>
+              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;">รหัสวิชา ${escapeLtHtml(data.courseCode)}</td>
             </tr>
             <tr style="border: none !important;">
-              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;">ชั้น${data.gradeName} ภาคเรียนที่ ${data.semester} ปีการศึกษา ${data.academicYear}</td>
-              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;">จำนวน ${data.totalHours} ชั่วโมง</td>
+              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;">ชั้น${escapeLtHtml(data.gradeName)} ภาคเรียนที่ ${escapeLtHtml(data.semester)} ปีการศึกษา ${escapeLtHtml(data.academicYear)}</td>
+              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;">จำนวน ${escapeLtHtml(data.totalHours)} ชั่วโมง</td>
             </tr>
             <tr style="border: none !important;">
-              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;">ผู้สอน ${data.teacherName}</td>
-              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;">จำนวน ${data.totalCredits} หน่วยกิต</td>
+              <td class="py-1 px-1 text-left font-normal" style="border: none !important; font-size: 16pt;">ผู้สอน ${escapeLtHtml(data.teacherName)}</td>
+              <td class="py-1 px-1 text-right font-normal" style="border: none !important; font-size: 16pt;">จำนวน ${escapeLtHtml(data.totalCredits)} หน่วยกิต</td>
             </tr>
           </table>
 
@@ -1080,26 +1121,26 @@ class LongTermController {
                 </tr>
                 ${(data.unitRows || []).map(u => `
                   <tr>
-                    <td class="border border-black p-2 text-center" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${u.unitNumber}</td>
-                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${u.unitTitle}</td>
-                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${u.coreConcept}</td>
-                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${u.indicators}</td>
-                    <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${u.hours}</td>
-                    <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${u.score}</td>
+                    <td class="border border-black p-2 text-center" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(u.unitNumber)}</td>
+                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(u.unitTitle)}</td>
+                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(u.coreConcept)}</td>
+                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(u.indicators)}</td>
+                    <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(u.hours)}</td>
+                    <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(u.score)}</td>
                   </tr>
                 `).join('')}
                 <tr>
                   <td colspan="5" class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">การเข้าชั้นเรียน การแต่งกาย จิตพิสัย และความร่วมมือ</td>
-                  <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${data.affectiveScore ?? 10}</td>
+                  <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(data.affectiveScore ?? 10)}</td>
                 </tr>
                 <tr>
                   <td colspan="4" class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">สอบปลายภาค</td>
-                  <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${data.finalExamHours ?? 2}</td>
-                  <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${data.finalExamScore ?? 20}</td>
+                  <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(data.finalExamHours ?? 2)}</td>
+                  <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(data.finalExamScore ?? 20)}</td>
                 </tr>
                 <tr class="font-bold bg-slate-50">
                   <td colspan="4" class="border border-black p-2 text-center" style="border: 1px solid #000; font-size: 16pt;">รวม</td>
-                  <td class="border border-black p-2 text-center" style="border: 1px solid #000; font-size: 16pt;">${data.totalHours}</td>
+                  <td class="border border-black p-2 text-center" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(data.totalHours)}</td>
                   <td class="border border-black p-2 text-center" style="border: 1px solid #000; font-size: 16pt;">100</td>
                 </tr>
               </tbody>
@@ -1133,18 +1174,18 @@ class LongTermController {
                 ${(data.weeklyRows || []).map(w => `
                   ${w.planGroupTitle ? `
                     <tr>
-                      <td colspan="8" class="border border-black p-2 font-bold bg-slate-100 text-black" contenteditable="true" style="border: 1px solid #000; font-size: 16pt; background-color: #f2f2f2;">${w.planGroupTitle}</td>
+                      <td colspan="8" class="border border-black p-2 font-bold bg-slate-100 text-black" contenteditable="true" style="border: 1px solid #000; font-size: 16pt; background-color: #f2f2f2;">${escapeLtHtml(w.planGroupTitle)}</td>
                     </tr>
                   ` : ''}
                   <tr>
-                    <td class="border border-black p-1.5 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${w.weekNumber}</td>
-                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${w.indicators || '-'}</td>
-                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${w.unitAndTopic}</td>
-                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${w.objectives}</td>
-                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${w.coreContent}</td>
-                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${w.teachingMethod}</td>
-                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${w.mediaResources}</td>
-                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${w.assessment}</td>
+                    <td class="border border-black p-1.5 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(w.weekNumber)}</td>
+                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(w.indicators || '-')}</td>
+                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(w.unitAndTopic)}</td>
+                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(w.objectives)}</td>
+                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(w.coreContent)}</td>
+                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(w.teachingMethod)}</td>
+                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(w.mediaResources)}</td>
+                    <td class="border border-black p-1.5" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(w.assessment)}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -1171,23 +1212,23 @@ class LongTermController {
               </thead>
               <tbody id="lt-dom-scoring-tbody">
                 <tr>
-                  <td colspan="3" class="border border-black p-2 font-bold bg-slate-50" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">คะแนนระหว่างเรียน (${data.formativeScoreTotal || 80} คะแนน)</td>
+                  <td colspan="3" class="border border-black p-2 font-bold bg-slate-50" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">คะแนนระหว่างเรียน (${escapeLtHtml(data.formativeScoreTotal || 80)} คะแนน)</td>
                 </tr>
                 ${(data.formativeScoringRows || []).map(r => `
                   <tr>
-                    <td class="border border-black p-2 text-center" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${r.order}</td>
-                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${r.methodDescription}</td>
-                    <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${r.score}</td>
+                    <td class="border border-black p-2 text-center" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(r.order)}</td>
+                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(r.methodDescription)}</td>
+                    <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(r.score)}</td>
                   </tr>
                 `).join('')}
                 <tr>
-                  <td colspan="3" class="border border-black p-2 font-bold bg-slate-50" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">คะแนนสอบปลายภาค (${data.summativeScoreTotal || 20} คะแนน)</td>
+                  <td colspan="3" class="border border-black p-2 font-bold bg-slate-50" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">คะแนนสอบปลายภาค (${escapeLtHtml(data.summativeScoreTotal || 20)} คะแนน)</td>
                 </tr>
                 ${(data.summativeScoringRows || []).map(r => `
                   <tr>
-                    <td class="border border-black p-2 text-center" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${r.order}</td>
-                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${r.methodDescription}</td>
-                    <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${r.score}</td>
+                    <td class="border border-black p-2 text-center" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(r.order)}</td>
+                    <td class="border border-black p-2" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(r.methodDescription)}</td>
+                    <td class="border border-black p-2 text-center font-bold" contenteditable="true" style="border: 1px solid #000; font-size: 16pt;">${escapeLtHtml(r.score)}</td>
                   </tr>
                 `).join('')}
                 <tr class="font-bold bg-slate-50">

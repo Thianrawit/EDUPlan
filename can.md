@@ -1,171 +1,172 @@
 # EduPlan AI — เอกสารสรุปความสามารถ การทำงาน โครงสร้างไฟล์ และสถาปัตยกรรมทั้งระบบ
-> **เอกสารเวอร์ชัน:** 3.0.0 (ปรับปรุงล่าสุด: พฤศจิกายน 2026)  
-> **ระบบ:** EduPlan AI Suite (ระบบนิเวศช่วยจัดการเรียนรู้อัจฉริยะ ออกแบบแผนการสอน เกณฑ์รูบริก โครงการระยะยาว และจัดการห้องเรียน)  
-> **เทคโนโลยีหลัก:** TypeScript, Vite (Multi-Page Application: MPA), Tailwind CSS, Dexie.js (IndexedDB), SheetJS (xlsx), Mammoth.js, Docx.js, Google Identity Services (GIS), Cloudflare Worker (Edge AI Gateway)  
-> **สถาปัตยกรรม:** 100% Client-Side Heavy (Offline-First / Zero-Database Backend) + Google Cloud OAuth / Drive Sheets Sync + Serverless Edge AI Gateway
+> **เอกสารเวอร์ชัน:** 4.1.0 (ปรับปรุงล่าสุด: 23 พฤศจิกายน 2026)  
+> **ระบบ:** EduPlan AI Suite (ระบบนิเวศช่วยจัดการเรียนรู้อัจฉริยะ ครบวงจรทั้งแผนการสอน รูบริก โครงการระยะยาว เจนแผนแบบชุด คลังจัดเก็บเอกสารในเครื่อง และจัดการห้องเรียน)  
+> **เทคโนโลยีหลัก:** TypeScript, Vite (Multi-Page Application: MPA), Tailwind CSS, Dexie.js (IndexedDB), ExcelJS, Mammoth.js, Docx.js, PizZip, FileSaver, Google Identity Services (GIS), Cloudflare Worker (Edge AI Gateway)  
+> **สถาปัตยกรรม:** 100% Client-Side Heavy (Offline-First / Zero-Database Backend) + Local Document Vault (IndexedDB + Backup `.json`) + Google Cloud Public OAuth / Drive & Sheets Live Sync + Serverless Edge AI Gateway
 
 ---
 
 ## 1. ภาพรวมและสถาปัตยกรรมระบบ (System Overview & Architecture)
 
-EduPlan AI ได้รับการยกระดับจากระบบสร้างแผนการสอน สู่การเป็น **"All-in-One Education Ecosystem"** สำหรับครูไทยยุคใหม่ ครอบคลุม 4 เสาหลัก:
-1. **การออกแบบการสอนตามเกณฑ์ วPA (Lesson Plan Generator - 11 หัวข้อ)**
-2. **การวัดและประเมินผลเชิงคุณภาพ (Rubric Score Generator - K-P-A Descriptors)**
-3. **การออกแบบหลักสูตรและแผนการสอนระยะยาว (Course Syllabus & Long-Term Plan Generator - 5 ส่วนมาตรฐาน)**
-4. **ระบบจัดการห้องเรียน เช็คชื่อ และติดตามงาน (EduPlan Class - Offline-First + Google Sheets Sync)**
+EduPlan AI Suite เป็น **"All-in-One Education Ecosystem"** สำหรับครูไทยยุคใหม่ ครอบคลุม **6 เสาหลัก**:
+1. **การออกแบบการสอนตามเกณฑ์ วPA (Lesson Plan Generator — 11 หัวข้อ)**
+2. **การวัดและประเมินผลเชิงคุณภาพ (Rubric Score Generator — K-P-A Descriptors)**
+3. **การออกแบบหลักสูตรและแผนการสอนระยะยาว (Course Syllabus & Long-Term Plan — 5 ส่วนมาตรฐาน)**
+4. **การสร้างแผนแบบชุดจากโครงสร้างรายวิชา (Batch Lesson Plan Generator from `.docx` — BYOK Fast Mode)**
+5. **ระบบจัดการห้องเรียน เช็คชื่อ และติดตามงาน (EduPlan Class — Offline-First + Google Sheets Live Sync & Collaborator RBAC)**
+6. **ระบบจัดเก็บไฟล์เอกสารในเครื่อง (EduPlan Local Document Vault — IndexedDB `eduplan_vault_db`, โฟลเดอร์ซ้อนไม่จำกัดชั้น, Drag & Drop, A4 Viewer & Backup `.json`)**
 
 ```
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                                 ผู้ใช้งาน (Browser Client)                             │
-└───────────────────────────────────────────┬────────────────────────────────────────────┘
-                                            │
-        ┌───────────────────────────────────┼──────────────────────────────────┐
-        ▼                                   ▼                                  ▼
-┌───────────────────────┐       ┌───────────────────────┐       ┌────────────────────────┐
-│  หน้าหลัก (Home Hub)  │       │  โครงการระยะยาว (Syllabus) │   │ EduPlan Class (เบต้า)  │
-│  - 2x2 Cards Grid     │       │  - Wizard 10 ขั้นตอน   │       │ (classroom.html - MPA) │
-│  - แผน / รูบริก / โครงการ │   │  - พรีวิว A4 5 ส่วน    │       │ - คลังห้องเรียน (Hub)   │
-│  - ลิงก์สู่ Classroom │       │  - ส่งออก Word 9000DXA│       │ - เช็คชื่อ (Attendance) │
-│  - ตั้งค่า BYOK / Presets│    │  - Rich-Text Clipboard│       │ - ติดตามงาน (Assignment)│
-└───────────┬───────────┘       └───────────┬───────────┘       │ - Master Roster แก้ไข  │
-            │                               │                   │ - Multi-Color Mapper   │
-            ▼                               ▼                   │ - Sandbox Tour 23 สเต็ป│
-┌───────────────────────┐       ┌───────────────────────┐       └───────────┬────────────┘
-│  แผนการสอน วPA 11 ข้อ │       │  เกณฑ์รูบริก (Rubric) │                   │
-│  - Wizard / All-in-One│       │  - สกัดไฟล์ .docx     │                   │
-│  - curriculum.json    │       │  - K-P-A Descriptors  │                   │
-│  - A4 Preview / Edit  │       │  - ตารางเกณฑ์ไร้ขอบ   │                   │
-└───────────┬───────────┘       └───────────┬───────────┘                   │
-            │                               │                               │
-            └───────────────────────────────┼───────────────────────────────┘
-                                            │
-    ┌───────────────────────────────────────┴───────────────────────────────────────┐
-    ▼                                                                               ▼
-[ AI Gateway Layer ]                                                    [ Local Storage & Cloud Sync ]
-├── โหมด BYOK: ยิงตรง Gemini API                                        ├── Dexie IndexedDB (Local DB)
-└── โหมด Shared: ผ่าน Cloudflare Worker Proxy                           ├── SheetJS (.xlsx Import/Export)
-    ├── Multi-Key Failover 1-10 (0ms wait)                              ├── Google Identity Services (GIS)
-    ├── Waterfall Model Cascading (3.8 -> 3.5 -> 2.0)                   ├── Google Drive AppData (Snapshot)
-    └── Dynamic Model Control via Cloudflare KV                         └── Google Sheets (Real-time Sync)
+┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                   ผู้ใช้งาน (Browser Client)                                    │
+└──────────────────────────────────────────────┬──────────────────────────────────────────────────┘
+                                               │
+  ┌──────────────┬───────────────┬─────────────┼──────────────┬──────────────────┬────────────────┐
+  ▼              ▼               ▼             ▼              ▼                  ▼                │
+┌────────────┐ ┌─────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────────┐ ┌───────────────┐ │
+│ Home Hub   │ │ แผน 11 หัวข้อ│ │ รูบริก &   │ │ Batch      │ │ Document Vault │ │ EduPlan Class │ │
+│ index.html │ │ Wizard /    │ │ โครงการ    │ │ (.docx)    │ │ (#vault-view)  │ │ classroom.html│ │
+│ - 6 Cards  │ │ All-in-One  │ │ 5 ส่วน     │ │ Dual Parser│ │ - โฟลเดอร์ซ้อน │ │ - เช็คชื่อ/งาน│ │
+│ - Live     │ │ - 2,598 ชี้วัด│ │ - A4 & Word│ │ - Queue DB │ │ - Drag & Drop  │ │ - Roster Sync │ │
+│   Badge    │ │ - Save Vault│ │ - Save Vault│ │ - Save All │ │ - A4 Viewer    │ │ - RBAC 5 คน   │ │
+└─────┬──────┘ └──────┬──────┘ └──────┬─────┘ └─────┬──────┘ └───────┬────────┘ └───────┬───────┘ │
+      │               │               │             │                │                  │         │
+      └───────────────┴───────────────┴──────┬──────┘                │                  │         │
+                                             ▼                       ▼                  ▼         │
+                           [ AI Gateway Layer ]        [ Isolated Local Vault ]  [ Classroom Sync ]
+                           ├── BYOK: ยิงตรง Gemini     ├── Dexie: eduplan_vault_db├── Dexie: eduplan_classroom (5 ตาราง)
+                           │   (Batch = Fast Only)     │   (folders, files)      ├── ExcelJS (.xlsx Import/Export)
+                           └── Shared: CF Worker       ├── Deep Clone Isolation  ├── Public OAuth (5 Safe Scopes)
+                               ├── Failover Key 1-10   ├── Infinite Cycle Guard  ├── Drive AppData Snapshot + Shared
+                               └── Central Model KV    └── Export/Import .json   └── Sheets Source-of-Truth Live Pull
 ```
 
 ---
 
-## 2. เจาะลึก 4 โมดูลหลักของ EduPlan AI Suite
+## 2. เจาะลึก 6 โมดูลหลักของ EduPlan AI Suite
 
-### 2.1 หน้าหลักและศูนย์รวมระบบ (Home Hub — 2x2 Grid Layout)
-- **การจัดวางแบบ Responsive 2x2 Cards:**
-  - **แถวที่ 1:** `[ สร้างแผนการจัดการเรียนรู้ (สีฟ้า) ]` — แผนการสอน 11 หัวข้อ วPA
-  - **แถวที่ 1:** `[ สร้างเกณฑ์รูบริกสกอร์ (สีม่วง) ]` — สังเคราะห์รูบริก K-P-A จากไฟล์ Word
-  - **แถวที่ 2:** `[ สร้างโครงการจัดการเรียนรู้ (สีเขียวมรกต) ]` — โครงสร้างรายวิชาและแผนระยะยาว 5 ส่วน
-  - **แถวที่ 2:** `[ EduPlan Class เบต้า (สีคราม Indigo) ]` — ระบบจัดการห้องเรียน เช็คชื่อ และส่งงาน
-- **ระบบนำทางและแถบเครื่องมือ:**
-  - **ปุ่ม Preset:** ภาษาไทย ป.1, คณิต ป.1, วิทย์ ม.1, ปฐมวัย อ.2
-  - **ปุ่มตั้งค่า (⚙️):** บริหารจัดการ Gemini API Key (BYOK) พร้อม Carousel ไกด์ 4 ขั้นตอน และรหัสผ่านเข้า Admin Panel
+### 2.1 หน้าหลักและศูนย์รวมระบบ (Home Hub — `index.html`)
+- **การจัดวาง Card Grid 3 แถวสมมาตร (6 Cards — `grid-cols-1 md:grid-cols-2`):**
+  - **แถวที่ 1:** `[ สร้างแผนการจัดการเรียนรู้ (สีฟ้า) ]` และ `[ สร้างเกณฑ์รูบริกสกอร์ (สีม่วง) ]`
+  - **แถวที่ 2:** `[ สร้างโครงการจัดการเรียนรู้ (สีเขียวมรกต) ]` และ `[ สร้างแผนจากโครงสร้างรายวิชา .docx (สีคราม Indigo · BYOK โหมดด่วน) ]`
+  - **แถวที่ 3:** `[ EduPlan Class เบต้า (สีส้มทอง Amber -> ./classroom.html) ]` และ `[ การจัดเก็บข้อมูล / คลังไฟล์เอกสาร (สีฟ้า-สเลต พร้อม Live Badge X ไฟล์ • Y โฟลเดอร์) ]`
+- **แถบเครื่องมือ & การตั้งค่า:**
+  - **ปุ่ม Preset ตัวอย่าง:** ภาษาไทย ป.1, คณิตศาสตร์ ป.1, วิทยาศาสตร์ ม.1, ปฐมวัย อ.2
+  - **Settings Modal (BYOK & Admin):** ตั้งค่า Gemini API Key ส่วนตัว (พร้อมไกด์ Carousel 4 ขั้นตอน GIF/MP4), จัดลำดับโมเดล BYOK และรหัสผ่านเปิดหน้าต่าง Admin ควบคุมโมเดลส่วนกลาง
+  - **Footer Links:** ลิงก์ไปยัง `./privacy.html` สำหรับความโปร่งใสและการตรวจสอบของ Google OAuth
 
 ---
 
 ### 2.2 โมดูลที่ 1: ระบบสร้างแผนการจัดการเรียนรู้ (Lesson Plan Generator — วPA 11 หัวข้อ)
-- **Dual-Mode Input:** สลับระหว่าง **Step-by-Step Wizard (10 ขั้นตอน)** กับ **All-in-One Form (หน้าเดียว)** โดยที่ Reactive State ซิงก์กัน 100%
-- **ฐานข้อมูลหลักสูตรสมบูรณ์ (`curriculum.json`):** ครอบคลุม 8 กลุ่มสาระ ป.1–ม.6 (2,598 ตัวชี้วัด) และพัฒนาการ 4 ด้านปฐมวัย พร้อมระบบ Multi-select Search
-- **AI Acceleration:** ปุ่มลัด `⚡ AI Draft K-P-A` ร่างจุดประสงค์ไวใน 2–3 วินาที และมี 9 รูปแบบการสอนมาตรฐาน (Active Learning, 5E, STEM, PBL ฯลฯ)
-- **Interactive A4 Preview:**
-  - แสดงผลด้วยฟอนต์ราชการ `TH SarabunPSK` (16pt เนื้อหา / 18pt หนาหัวข้อ)
-  - ครบ 11 หัวข้อมาตรฐานกระทรวงฯ รวมตารางวัดผล 5 คอลัมน์
-  - **Contenteditable:** พิมพ์แก้ข้อความสดบนหน้าเว็บได้ทุกจุด
-  - **AI Refine Box:** สั่งปรับปรุงเนื้อหาเฉพาะส่วน เช่น ขอเพิ่มเกม หรือเปลี่ยนใบงาน
-  - **ส่งออกสมบูรณ์แบบ:** คัดลอก Rich-Text HTML ลง Word, พิมพ์ PDF ผ่าน `@media print`, และดาวน์โหลดไฟล์ Word `.docx` กว้าง 9,000 DXA ขอบ 1 นิ้ว
+- **Dual-Mode Input:** สลับระหว่าง **Step-by-Step Wizard** กับ **All-in-One Form** โดยซิงก์ State กันแบบเรียลไทม์
+- **ฐานข้อมูลหลักสูตร (`public/data/curriculum.json`):** ครอบคลุม 8 กลุ่มสาระ ป.1–ม.6 และพัฒนาการ 4 ด้านปฐมวัย (อ.1–อ.3) พร้อมระบบค้นหาและเลือกหลายตัวชี้วัด
+- **AI Acceleration:** ปุ่มลัด AI Draft K-P-A ร่างจุดประสงค์ไวในโหมด `kpa` และรองรับวิธีสอนมาตรฐาน 9 รูปแบบ (`Active Learning`, `5E`, `PBL Project`, `STEM/STEAM`, `GPAS 5 Steps`, `PBL Problem`, `Game-Based Learning`, `Design Thinking`, `กำหนดเอง`)
+- **Interactive A4 Preview, Vault & Export (`src/exporter.ts`):**
+  - แสดงผลฟอนต์ `TH SarabunPSK` แท้ 16pt / 18pt, แก้ไขข้อความสด (`contenteditable`), และกล่อง **AI Refine** ปรับแต่งแผนเฉพาะจุด
+  - ปุ่ม **`จัดเก็บไฟล์`** (`#btn-save-lesson-vault`) บันทึก Deep Clone พร้อมข้อความที่เพิ่งแก้สดลงคลังเอกสาร (`eduplan_vault_db`)
+  - ส่งออก Rich-Text HTML ลง Microsoft Word (ทั้งแผนและทีละหัวข้อ 1–11), พิมพ์ PDF (`@media print`), และดาวน์โหลดไฟล์ `.docx` กว้าง 9,000 DXA ขอบ 1 นิ้วรอบด้าน
 
 ---
 
 ### 2.3 โมดูลที่ 2: ระบบสร้างเกณฑ์รูบริกสกอร์ (Rubric Score Generator)
-- **Zero-Server Extraction:** สกัดข้อความจากแผนการสอน `.docx` บนเบราว์เซอร์ด้วย `mammoth.js` 100% ไฟล์ไม่หลุดออกนอกเครื่อง
-- **Scale Customization:** เลือกระดับคุณภาพได้ 3 แบบ: 3 ระดับ, 4 ระดับ (มาตรฐาน วPA), หรือ 5 ระดับ
-- **AI Descriptors Synthesis:** สังเคราะห์พฤติกรรมบ่งชี้ที่สังเกตได้จริง แยกมิติ K (ความรู้), P (ทักษะ), A (เจตคติ)
-- **ตารางส่งออกคู่ขนาน:**
-  - ตารางเกณฑ์รูบริก (Rubric Criteria)
-  - ตารางเกณฑ์การตัดสินระดับคุณภาพ (Scoring Guide) แบบไร้เส้นขอบตามระเบียบงานสารบรรณ
+- **Zero-Server Extraction:** อ่านและสกัดข้อความจากแผนการสอน `.docx` ในเบราว์เซอร์ด้วย `mammoth` ไฟล์ไม่ออกนอกเครื่อง
+- **Scale Customization:** เลือกระดับคุณภาพได้ 3, 4 (มาตรฐาน วPA) หรือ 5 ระดับ แยกมิติ K (ความรู้), P (ทักษะ), A (เจตคติ)
+- **จัดเก็บลงคลัง & ส่งออก Word (`src/rubricExporter.ts`):** ปุ่ม **`จัดเก็บไฟล์`** (`#btn-save-rubric-vault`), คัดลอก Rich-Text (ทั้งตารางและรายประเด็น/เกณฑ์คะแนนใน Viewer), และส่งออก `.docx` ตารางเกณฑ์รูบริก + ตารางเกณฑ์การให้คะแนนไร้เส้นขอบ
 
 ---
 
 ### 2.4 โมดูลที่ 3: ระบบสร้างโครงการจัดการเรียนรู้ / แผนระยะยาว (Course Syllabus Generator)
-- **รองรับเอกสารราชการ 5 ส่วนมาตรฐาน:**
-  1. คำอธิบายรายวิชา และจุดประสงค์การเรียนรู้ K-P-A
-  2. โครงสร้างโครงการจัดการเรียนรู้ระยะยาว (ตาราง 6 คอลัมน์: หน่วยที่, ชื่อหน่วย, ผลการเรียนรู้/ตัวชี้วัด, สาระสำคัญ, เวลา, น้ำหนักคะแนน)
-  3. ตารางแผนการจัดการเรียนรู้รายสัปดาห์ (ตาราง 8 คอลัมน์: สัปดาห์, แผนที่, ชื่อหน่วย, เรื่องที่สอน, ตัวชี้วัด, วิธีสอน, สื่อ, คะแนน พร้อมแถวคั่นชื่อแผนสีพื้น `#F1F5F9`)
+- **เอกสารราชการ 5 ส่วนมาตรฐาน (`src/longTermModule.ts`, `src/longTermTemplates.ts`, `src/longTermExporter.ts`):**
+  1. คำอธิบายรายวิชา ตัวชี้วัด และจุดประสงค์ K-P-A
+  2. โครงสร้างโครงการจัดการเรียนรู้ระยะยาว (ตาราง 6 คอลัมน์, 9,000 DXA)
+  3. ตารางแผนการจัดการเรียนรู้รายสัปดาห์ (ตาราง 8 คอลัมน์ พร้อมแถวคั่นชื่อแผนสีพื้น `#F1F5F9`)
   4. ตารางวิธีจัดเก็บคะแนน (ระหว่างเรียน 80 / ปลายภาค 20 รวม 100 คะแนน)
   5. ตารางเกณฑ์การตัดสินผลการเรียน (เกรด 4 ถึง 0, ร, มส)
-- **UI Card-based Selector & Modal Drawer:**
-  - เลือกกลุ่มสาระ 9 กลุ่มด้วยการ์ด Active Visual
-  - เลือกมาตรฐานและตัวชี้วัดผ่าน Drawer Modal พร้อมแสดง Badge สรุปจำนวนตัวชี้วัดที่เลือก
-- **ระบบคำนวณและเกลี่ยคะแนนอัตโนมัติ:** คำนวณชั่วโมงรวม หน่วยกิต และเกลี่ยคะแนน 100 คะแนนเต็มให้สอดคล้องกับจำนวนหน่วยการเรียนรู้
-- **การส่งออกคุณภาพสูง:** จัดการสระลอยและวรรคขาดด้วย `cleanThaiText()` ส่งออกเป็นไฟล์ `.docx` และ Rich-Text HTML
+- **UI, Vault & Word Fidelity:** การ์ดเลือกกลุ่มสาระ + Modal Drawer เลือกตัวชี้วัด, คำนวณชั่วโมง/หน่วยกิตอัตโนมัติ, ปุ่ม **`จัดเก็บไฟล์`** (`#lt-btn-save-vault`), ล้างสระลอย/วรรคขาดด้วย `cleanThaiText()` (`normalize('NFC')`), คัดลอก Rich-Text ลง Word (ทั้งฉบับและแยกส่วนที่ 1–5 ใน Viewer), และส่งออก `.docx`
 
 ---
 
-### 2.5 โมดูลที่ 4: EduPlan Class (ระบบจัดการห้องเรียน — `classroom.html`)
-ระบบบริหารจัดการชั้นเรียนแบบ Offline-First ที่ผสานพลังของ IndexedDB, Excel และ Google Cloud:
+### 2.5 โมดูลที่ 4: ระบบสร้างแผนจากโครงสร้างรายวิชา `.docx` (Batch Lesson Plan Generator)
+- **Strict BYOK Gatekeeper (`src/batchStructureView.ts`):** บังคับใช้ Gemini API Key ส่วนตัว (BYOK) ใน **โหมดด่วน (`callGeminiByokFastOnly`)** เพื่อไม่กินโควตาส่วนกลาง
+- **Dual-Mode Parser (`src/structureParser.ts`):**
+  - **ชั้นที่ 1 (Zero-Token DOM Parser):** แกะตารางแผนรายสัปดาห์จากไฟล์ `.docx`, ยุบรวมแผน `(ต่อ)` ข้ามสัปดาห์, นับชั่วโมงรวม, และเทียบฐานข้อมูลหลักสูตรโดยไม่เสีย AI Token
+  - **ชั้นที่ 2 (AI Smart Extractor Fallback):** ใช้ AI โหมดด่วนสกัดโครงสร้างเมื่อตารางไฟล์ต้นฉบับไม่ตรงรูปแบบมาตรฐาน
+- **Plan Inspector & Live A4 Preview:** ตรวจแก้รายละเอียด 9 หมวดต่อแผน (แยก K-P-A อิสระด้วย `splitKpaObjectives`) และเปิดดู A4 Preview พร้อมคัดลอก/แก้ไขรายแผน
+- **Sequential Background Queue (`src/batchQueue.ts`):**
+  - จัดเก็บ State ลง IndexedDB (`eduplan_batch_structure_db`) อัตโนมัติ กู้คืนงานค้างได้แม้รีเฟรชหน้า
+  - ประมวลผลทีละ 1 แผน (พัก 2.5 วินาทีกัน Rate Limit), Auto-Resume นับถอยหลัง 15 วินาทีเมื่อติด HTTP 429, และแสดง Floating Status Bar มุมขวาล่างข้ามทุกหน้า
+- **Batch Export & Vault Integration (`src/batchExporter.ts`, `src/batchStructureView.ts`):**
+  - ซิงก์หัวกระดาษล่าสุดเข้าทุกแผน ดาวน์โหลดรายแผน `.docx` หรือรวมเป็น `.zip` ด้วย `PizZip`
+  - ปุ่ม **`จัดเก็บไฟล์`** บนการ์ดรายแผนและหน้า A4 Modal + ปุ่ม **`จัดเก็บแผนที่เสร็จแล้วทั้งหมดเข้าคลัง`** สำหรับ Deep Clone ทุกแผนที่ `completed` ลงโฟลเดอร์ปลายทางรวดเดียว
 
-#### 1) สถาปัตยกรรมจัดเก็บข้อมูล (Offline-First via Dexie.js)
-- ข้อมูลทั้งหมดทำงานบนเบราว์เซอร์ผ่าน IndexedDB ไม่ต้องมี Backend Server ครูใช้งานได้แม้ไม่มีอินเทอร์เน็ต
-- โครงสร้าง 7 ตาราง: `rooms`, `students`, `attendance_sessions`, `attendance_records`, `assignments`, `assignment_submissions`, `meta`
+---
 
-#### 2) การนำเข้าและส่งออกข้อมูล (Excel Engine & Smart Column Mapper)
-- **นำเข้ารายชื่อได้ 3 วิธี:** พิมพ์รายชื่อเอง, นำเข้าจากไฟล์ Excel (`.xlsx`), หรือเชื่อมต่อ Google Sheet
-- **Multi-Color Column Mapper Modal:**
-  - แสดงพรีวิวตาราง Excel จริง รองรับเซลล์ที่ผสาน (Merged Cells)
-  - คลิกเลือกแถวหัวตาราง (Header Row) ได้อิสระ
-  - จับคู่คอลัมน์ด้วย **6 โทนสีเฉพาะตัว** เห็นชัดเจน ไม่สับสน:
-    - แถวหัวตาราง (`is-header`): สีน้ำเงิน (`#2563EB`)
-    - เลขที่ (`role-number`): สีส้มทอง Amber (`#D97706`)
-    - รหัสนักเรียน (`role-code`): สีม่วง Purple (`#9333EA`)
-    - ชื่อ-สกุล / ชื่อ (`role-name`): สีเขียว Emerald (`#16A34A`)
-    - คำนำหน้า (`role-prefix`): สีฟ้า Cyan (`#0891B2`)
-    - นามสกุล (`role-last`): สีชมพู Rose (`#E11D48`)
-- **ส่งออก Excel (.xlsx):** สร้างไฟล์ Excel สรุปครบ 3 แท็บ (`รายชื่อนักเรียน`, `การมาเรียน`, `คะแนนเก็บ`) จัดรูปแบบตารางสวยงามพร้อมพิมพ์
+### 2.6 โมดูลที่ 5: EduPlan Class (ระบบจัดการห้องเรียน — `classroom.html`)
+ระบบเช็คชื่อและติดตามงานแบบ Offline-First ที่ทำงานคู่กับ Google Sheets แบบ Two-Way Live Sync:
 
-#### 3) การเช็คชื่อและการจัดการงาน (Attendance & Assignment Tracking)
-- **เช็คชื่อ:** บันทึกรายวัน/รายคาบ, ปุ่มลัด "มาเรียนทั้งหมด", ตัวเลือก "มา / ลา/ขาด / มาสาย" พร้อมสรุปเปอร์เซ็นต์เข้าเรียน Real-time
-- **ติดตามงาน:** สร้างชิ้นงาน กำหนดคะแนนเต็ม ตรวจงานรายคน (ส่งแล้ว / ยังไม่ส่ง / คะแนน) พร้อมแถบ Progress Bar สรุปความคืบหน้าของห้อง
+#### 1) ฐานข้อมูลในเครื่อง (`src/classroom/db.ts`)
+- ขับเคลื่อนด้วย Dexie IndexedDB ชื่อ `eduplan_classroom` โครงสร้าง **5 ตาราง:** `classrooms`, `students`, `sessions`, `assignments`, `tombstones`
 
-#### 4) การแก้ไขข้อมูลห้องเรียนและรายชื่อ (Master Roster & Settings)
-- ปรับแต่งข้อมูลวิชา ชั้น ภาคเรียน ปีการศึกษา
-- แก้ไข Master Roster: แก้ไขข้อความรายคน, เลื่อนลำดับแถวขึ้น-ลง, ลบ/เพิ่มนักเรียน, และปุ่ม **"เรียงลำดับใหม่"** รันเลขที่ 1–N อัตโนมัติ
+#### 2) ExcelJS Engine & Multi-Color Column Mapper (`src/classroom/excelService.ts`, `ColumnMapperModal.ts`)
+- นำเข้า 3 วิธี (พิมพ์เอง, `.xlsx`, Google Sheet), อ่าน Merged Cells (`buildMergeLayout`), เลือกแถวหัวตาราง 6 สี, และส่งออก `.xlsx` 3 แท็บฟอนต์ TH SarabunPSK
 
-#### 5) การเชื่อมต่อ Google Cloud (Zero Secret Leak Architecture)
-- **Google Identity Services (GIS):** ล็อกอินด้วย Token Client ฝั่ง Frontend **ไม่มีการใช้ Google Client Secret** ปลอดภัย 100%
-- **Google Sheets & Drive Real-Time Sync:**
-  - สร้างไฟล์ Google Sheet อัตโนมัติ 3 แท็บ
-  - ซิงก์ข้อมูลสองทางแบบ Real-time พร้อม Backup Snapshot (`classroom_snapshot_*.json`) ลงโฟลเดอร์ Google Drive AppData
-  - ป้องกัน Formula Injection ด้วย `valueInputOption: 'RAW'`
+#### 3) เช็คชื่อ, ส่งงาน & Master Roster Sync (`AttendanceTab.ts`, `AssignmentsTab.ts`, `SettingsTab.ts`)
+- เช็คชื่อรองรับ 3 โหมดหัวคอลัมน์, จัดสรรคอลัมน์ส่งงานจาก `assignmentStartCol` ผ่าน `findNextAvailableAssignmentColumn()` (โหมด 1 และ 2 คอลัมน์), และ `pushCustomRosterToSheet()` + `insertDimension` ไม่ทับเซลล์สูตร
 
-#### 6) Interactive Sandbox Tour (ระบบสอนใช้งานจำลอง 23 สเต็ป)
-- **Spotlight Highlight:** ส่องไฟเฉพาะปุ่มหรือจุดที่กำลังสอน พื้นหลังส่วนอื่นเป็น Overlay มืด
-- **Floating Dock:** กล่องคำอธิบายลอยมุมจอ ไม่บังพื้นที่ทำงาน พร้อม Dropdown เลือกข้ามบทได้ 9 หมวด (23 ขั้นตอน)
-- **Dummy Sandbox Stage:** ใช้ฉากจำลองในการสาธิตทุกหน้าจอ (เพิ่มห้อง, แมปคอลัมน์, เช็คชื่อ, ตรวจงาน, แก้ไขรายชื่อ) **โดยไม่แตะต้องหรือสร้างขยะลงฐานข้อมูลจริงของครู**
+#### 4) Google Sheets Source-of-Truth Live Sync (`googleSheets.ts`, `realtimeSync.ts`, `main.ts`, `TopBar.ts`)
+- `pullRoomFromGoogleSheet()` ดึงทุกแท็บด้วย `values:batchGet` (`FORMATTED_VALUE`) พร้อมดึงสด 3 จังหวะ (คลิกเข้าห้อง / สลับแท็บ `visibilitychange` & `window focus` Debounce 3 วินาที + Polling 12 วินาที + Conflict Banner / ปุ่มซิงก์แบบ Pull-First)
 
-#### 7) Two-Tier TopBar & Contextual Back Navigation
-- **บรรทัดที่ 1:** โลโก้และชื่อระบบ `EduPlan Class (เบต้า)`
-- **บรรทัดที่ 2 ฝั่งซ้าย:** ปุ่ม `[ย้อนกลับ / กลับหน้าหลัก]` (อยู่ในงาน -> ถอยไปหน้ารวมงาน, อยู่ในห้อง -> ถอยไปคลังห้องเรียน, อยู่ในคลัง -> กลับหน้าหลัก EduPlan AI) + ป้ายสถานะการซิงก์
-- **บรรทัดที่ 2 ฝั่งขวา:** ปุ่ม `[ตั้งค่า]` (มีเมนูย่อย วิธีใช้งาน & ซิงก์ข้อมูล) + ปุ่มโปรไฟล์/ล็อกอิน Google + ปุ่มออกจากระบบ
+#### 5) ผู้ร่วมสอน RBAC & Mobile Responsive (`CollaboratorModal.ts`, `classroom.css`, `TopBar.ts`)
+- เชิญครูผู้ร่วมสอนสูงสุด 5 คนต่อห้อง (`owner`/`creator`/`assistant`/`viewer`), รับห้องเรียนร่วมผ่าน Google Picker (`eduplan_shared_rooms.json`), Mobile Card Layout (`<= 768px`), Zero-Emoji SVG (`icon()`), และ Spotlight Tour 23 ขั้นตอน
+
+---
+
+### 2.7 โมดูลที่ 6: EduPlan Local Document Vault (คลังจัดเก็บเอกสารในเครื่อง — `src/vault/*`)
+ระบบจัดการไฟล์เอกสารออฟไลน์ 100% แยกฐานข้อมูลอิสระจาก Classroom และ Batch Queue:
+
+#### 1) ฐานข้อมูลแยกอิสระ (`src/vault/vaultDb.ts`)
+- Dexie IndexedDB ชื่อ **`eduplan_vault_db`** v1 โครงสร้าง **2 ตาราง:**
+  - `folders: 'id, parentId, name, createdAt, updatedAt'` (รองรับโฟลเดอร์ซ้อนไม่จำกัดชั้น + โค้ดสี Hex)
+  - `files: 'id, folderId, title, docType, sourceMenuId, createdAt, updatedAt'` (เก็บ Deep Clone ของ `LessonPlanData` / `RubricData` / `LongTermPlanData` + `summaryMeta` + `generatedAt`)
+- **Data Safety & Integrity:** `deepClone()` ทุกครั้งก่อนเซฟ/อัปเดตแยกขาดจากหน้าเจนหลัก, `isDescendantFolder()` ป้องกัน Infinite Cycle ก่อนย้ายโฟลเดอร์ทุกจุด, `countFolderDescendants()` + `deleteFolder(id, deleteContents)` ภายใน Dexie Transaction, และ Pub/Sub `onVaultChange` ซิงก์ Badge หน้าหลักอัตโนมัติ
+
+#### 2) Modal จัดเก็บไฟล์กลาง (`src/vault/saveModal.ts`)
+- เรียกใช้ร่วมกันจากทั้ง 4 เมนูเจนเอกสาร (`openSaveToVaultModal`) และโหมดเก็บทั้งชุดจาก Batch (`openSaveBatchToVaultModal`)
+- แก้ชื่อไฟล์, เลือกโฟลเดอร์ปลายทางแบบ Nested Tree (`หน้าหลัก (Root)` / `└─ ...`), สร้างโฟลเดอร์ใหม่พร้อมเลือกสีทันทีจากใน Modal, และแสดง Toast พร้อมปุ่มลัด `[ เปิดดูในคลังข้อมูล ]`
+
+#### 3) หน้าจัดการคลังเอกสาร (`src/vault/vaultView.ts`, `folderModal.ts`, `contextMenu.ts`, `vault.css`)
+- **Toolbar & Search:** ค้นหาแบบเรียลไทม์ข้ามทุกโฟลเดอร์ (จากชื่อไฟล์, โฟลเดอร์, รายวิชา, ระดับชั้น พร้อมแสดง Path โฟลเดอร์ผลลัพธ์), ตัวกรองเมนูต้นทาง 5 ปุ่ม (`ทั้งหมด`, `แผนการสอน 11 หัวข้อ`, `เกณฑ์รูบริก`, `โครงการระยะยาว`, `แผนจากโครงสร้างรายวิชา`), สร้างโฟลเดอร์ (10 สี Preset + Color Picker + Live Preview)
+- **Step-by-Step Folder Back Navigation & Breadcrumb Drop Zones:**
+  - ปุ่มย้อนกลับในหน้าคลัง, ปุ่ม Navbar `#btn-back-home`, และปุ่ม Back ของเบราว์เซอร์/มือถือ (`popstate`) จะถอยขึ้นโฟลเดอร์ต้นทาง (`parentId`) ทีละชั้นจนถึง `Root` ก่อน แล้วจึงออกไปยังหน้าหลัก (Home Hub)
+  - แถบ Breadcrumb แสดงเส้นทางซ้อนไม่จำกัดชั้นและทำหน้าที่เป็น HTML5 Drop Zone สำหรับลากไฟล์/โฟลเดอร์ออกมาวางได้ทันที
+- **Drag & Drop + Custom Context Menu (`contextMenu.ts`):**
+  - HTML5 Drag & Drop ไฟล์เข้าโฟลเดอร์, โฟลเดอร์เข้าโฟลเดอร์ (พร้อม Infinite Cycle Guard), และลากวางบน Breadcrumb พร้อมกรอบไฮไลต์เส้นประสีน้ำเงิน
+  - คลิกขวาหรือกดจุดสามจุด (`⋮`) บนไฟล์: `เปิดดู`, `ดาวน์โหลด (เป็น Word)` ทันที, `ข้อมูลไฟล์` (วันเวลา พ.ศ. + ป้ายเมนูต้นทาง + Full Path), `เปลี่ยนชื่อ / ย้ายโฟลเดอร์`, `ลบไฟล์`
+  - คลิกขวาหรือกด `⋮` บนโฟลเดอร์: `เปิดโฟลเดอร์`, `แก้ไขชื่อและสี`, `ย้ายโฟลเดอร์`, `ลบโฟลเดอร์` (Modal เตือนจำนวนโฟลเดอร์ย่อย/ไฟล์ พร้อม Checkbox ลบข้อมูลข้างในถาวรที่ค่าเริ่มต้นไม่ติ๊ก)
+
+#### 4) Unified Fullscreen A4 Viewer & Live Editor (`src/vault/vaultViewer.ts`)
+- เปิดดูและแก้ไขข้อความสด (`contenteditable`) ในรูปแบบกระดาษ A4 (`TH SarabunPSK`) ครบทั้ง 3 ชนิดเอกสาร (`lesson_plan`, `rubric`, `long_term`)
+- รองรับ **`คัดลอกทั้งหมด (สำหรับ Word)`**, **`คัดลอกทีละส่วน`** (แผน 11 หัวข้อ ข้อ 1–11 / รูบริกรายประเด็นและเกณฑ์คะแนน / โครงการระยะยาวส่วนที่ 1–5), **`พิมพ์ / PDF`** (`body.vault-viewer-printing`), **`ดาวน์โหลด Word (.docx)`** จากค่าที่เพิ่งแก้ไข, และ **`บันทึกทับไฟล์เดิม`** (อัปเดตเฉพาะ `eduplan_vault_db` ไม่กระทบหน้าเจนหลัก พร้อมเตือนหากมีแก้ไขค้างก่อนออก)
+
+#### 5) ระบบสำรองและนำเข้าข้อมูล (`src/vault/vaultBackup.ts`)
+- **Export `.json`:** ดาวน์โหลด `EduPlan_Vault_Backup_YYYY-MM-DD.json` (`app: "eduplan-vault"`, `schemaVersion: 1`)
+- **Import `.json`:** ตรวจขนาดไฟล์ (สูงสุด 25 MB), ตรวจ Schema เข้มงวด, ล้าง Prototype Pollution (`__proto__`/`constructor`/`prototype`), แสดง Modal สรุปจำนวนโฟลเดอร์/ไฟล์ และเลือกได้ 2 โหมดคือ **Merge (แนะนำ — รีแมป UUID + `parentId`/`folderId` เมื่อชน)** และ **Replace (เตือนสีแดงก่อนล้างทับทั้งหมด)**
 
 ---
 
 ## 3. สถาปัตยกรรมความปลอดภัย และระบบ AI (Security & AI Architecture)
 
 ### 3.1 Cloudflare Worker AI Edge Gateway (`worker/worker.js`)
-- **Tiered Model Routing:**
-  - Tier `kpa`: เน้นเบาเร็วพิเศษ (`gemini-3.5-flash-lite` -> `gemini-3.1-flash-lite` -> `gemini-2.5-flash-lite` -> `gemini-2.0-flash` -> `gemini-1.5-flash`)
-  - Tier `fast`: สมดุลความเร็วและคุณภาพ (`gemini-3.5-flash` -> `flash-lite` -> `gemini-2.0-flash` -> `gemini-1.5-flash`)
-  - Tier `precision`: วิเคราะห์เชิงลึกขั้นสูง (`gemini-3.8-flash` -> `gemini-3.7-flash` -> `gemini-3.6-flash` -> `gemini-3.5-flash` -> fallback)
-- **Zero-Wait Multi-Key Failover:** ผูก Environment Variables รองรับ API Key 1 ถึง 10 คีย์ เมื่อติด 429 หรือ 503 สลับคีย์ทันทีใน 0ms
-- **Secret Admin Panel (`#admin-modal`):** ปลดล็อกด้วย SHA-256 Hash (`09032547`) เพื่ออ่าน/เขียนคอนฟิกโมเดลลง Cloudflare KV (`CONFIG_KV`) ส่งผลต่อผู้ใช้ทุกคนแบบ Real-time
+- **Tiered Model Routing (`src/config.ts` & `worker/worker.js`):** แยก Tier `kpa`, `fast`, `precision` พร้อม Zero-Wait Multi-Key Failover (คีย์ 1–10 ใน 0ms) และ Centralized Control ผ่าน Cloudflare KV (`CONFIG_KV`) ตรวจสิทธิ์ Admin ด้วย SHA-256 Hash
 
-### 3.2 ความปลอดภัยของข้อมูลและการเชื่อมต่อ Google OAuth
-- **ไม่มีการเก็บ Secret บน Git:** ไฟล์ `.env` ถูกกันใน `.gitignore` อย่างเคร่งครัด
-- **OAuth 2.0 Web Client Security:** อาศัย **Authorized JavaScript origins** (`https://thianrawit.github.io`) ใน Google Cloud Console ป้องกันการนำ Client ID ไปใช้ที่โดเมนอื่น
-- **API Key Restriction:** จำกัด HTTP Referrers (`https://thianrawit.github.io/*`) และจำกัดสิทธิ์เฉพาะ Sheets API, Picker API และ Drive API
-- **Sanitization & URL Filtering:** กรอง URL โปรไฟล์และ Google Sheet ด้วยฟังก์ชัน `safeHttpsUrl()` ป้องกัน `javascript:` XSS และตรวจสอบ Schema Whitelist ก่อน Restore Snapshot
+### 3.2 ความปลอดภัยเชิงลึกทั่วทั้งระบบ (End-to-End Security Hardening)
+- **Public-Safe OAuth Scopes (5 Scopes):** `'openid'`, `'email'`, `'profile'`, `'drive.file'`, `'drive.appdata'` + `public/privacy.html` สองภาษา (TH/EN) + `public/googled1de89f0001188ac.html`
+- **Zero Secret Leak:** ไม่เก็บ Client Secret หรือ API Key ในซอร์สโค้ด, `.env` กันใน `.gitignore`
+- **XSS & Prototype Pollution Hardening:**
+  - กรองเนื้อหาที่เรนเดอร์เข้า HTML ด้วย `escapeHtml()` ครบทุกจุดรวมถึง `formatActivitiesToHtml()` (`src/templates.ts`), `renderRubricPreview()` (`src/main.ts`), `renderPreview()` (`src/longTermModule.ts`), `buildEvaluationHtmlTable()` (`src/exporter.ts`), `src/vault/*` และ `src/classroom/*`
+  - กรองสีโฟลเดอร์ด้วย `sanitizeHexColor()` (`/^#[0-9A-Fa-f]{6}$/`) กัน CSS/HTML Injection
+  - ป้องกัน Prototype Pollution และ Memory DoS ใน `vaultBackup.ts` ด้วย `stripDangerousKeys()` และจำกัดขนาดไฟล์ Backup สูงสุด 25 MB
+  - บังคับ `valueInputOption: 'RAW'` (กัน Formula Injection ใน Google Sheets), กรองลิงก์ด้วย `safeHttpsUrl()`, และใส่ `rel="noopener noreferrer"` ทุกจุดที่มี `target="_blank"`
 
 ---
 
@@ -174,57 +175,77 @@ EduPlan AI ได้รับการยกระดับจากระบบ
 ```
 Eduplan/
 ├── .github/workflows/
-│   └── deploy.yml              # CI/CD: Multi-Page Build & Deploy สู่ GitHub Pages
-├── dist/                       # ผลลัพธ์ Production Build (index.html, classroom.html, assets)
+│   └── deploy.yml                    # CI/CD: Multi-Page Build & Deploy สู่ GitHub Pages
 ├── public/
 │   ├── data/
-│   │   └── curriculum.json     # [สำคัญสูงสุด] ฐานข้อมูลหลักสูตรแกนกลาง 2551/2560 (2,598 ตัวชี้วัด)
-│   ├── fonts/                  # ฟอนต์ TH Sarabun แท้ 4 สไตล์ (Regular, Bold, Italic, BoldItalic)
+│   │   └── curriculum.json           # [สำคัญสูงสุด] ฐานข้อมูลหลักสูตรแกนกลาง 2551/2560
+│   ├── fonts/                        # ฟอนต์ TH Sarabun (4 สไตล์)
+│   ├── guides/                       # ภาพ/วิดีโอแนะนำตั้งค่า BYOK 4 ขั้นตอน (.gif/.mp4)
 │   ├── icons/
-│   │   └── icon.png            # โลโก้ทางการ EduPlan Class
-│   └── .nojekyll               # บังคับ GitHub Pages ให้บริการ assets โฟลเดอร์ขีดล่าง
+│   │   ├── icon.png                  # ไอคอนหลักแอป EduPlan
+│   │   └── ICON_Name.jpg             # แอสเซตโลโก้พร้อมชื่อแบรนด์
+│   ├── templates/
+│   │   └── Template_EDUPlan.docx     # แม่แบบเอกสาร Word แผนการสอน
+│   ├── googled1de89f0001188ac.html   # ไฟล์ยืนยัน Google Search Console
+│   ├── privacy.html                  # นโยบายความเป็นส่วนตัว (TH/EN) สำหรับ Google Verification
+│   └── .nojekyll                     # ปิด Jekyll processing บน GitHub Pages
 ├── src/
-│   ├── classroom/              # [โมดูลใหม่] ระบบ EduPlan Class ทั้งหมด
+│   ├── classroom/                    # โมดูล EduPlan Class (classroom.html)
 │   │   ├── components/
-│   │   │   ├── AssignmentsTab.ts     # จัดการงาน, สร้างงาน, ตรวจคะแนนรายคน
-│   │   │   ├── AttendanceTab.ts      # เช็คชื่อรายวัน/รายคาบ สรุปยอด
-│   │   │   ├── ClassroomHub.ts       # หน้ารวมคลังห้องเรียน, โมดอลสร้างห้อง 3 รูปแบบ
-│   │   │   ├── ColumnMapperModal.ts  # แมปคอลัมน์ Excel แบบแยกสี 6 เฉดสี
-│   │   │   ├── InteractiveTour.ts    # ระบบ Spotlight Tour 23 สเต็ป พร้อม Dummy Stage
-│   │   │   ├── SettingsTab.ts        # แก้ไขห้องเรียน, Master Roster Editor, ตั้งค่า Sheet
-│   │   │   └── TopBar.ts             # Two-Tier TopBar พร้อม Contextual Back
-│   │   ├── classroom.css       # สไตล์เฉพาะของระบบ Classroom, Tour Spotlight และ Animations
-│   │   ├── db.ts               # Dexie IndexedDB Schema 7 ตาราง และ Snapshot Merger
-│   │   ├── excelService.ts     # SheetJS Wrapper สำหรับ Import/Export .xlsx
-│   │   ├── googleAuth.ts       # Google Identity Services (GIS), Session & Silent Refresh
-│   │   ├── googleSheets.ts     # Google Drive & Sheets Sync, Formula Injection Protection
-│   │   ├── main.ts             # Router และตัวควบคุม Application Lifecycle ของ classroom.html
-│   │   └── types.ts            # Type Definitions ของระบบ Classroom ทั้งหมด
-│   ├── config.ts               # ค่าคงที่ระบบ, โมเดล AI, ตัวเลือกการสอน, Storage Keys
-│   ├── curriculum.ts           # ฟังก์ชันค้นหาและคัดกรองหลักสูตรและตัวชี้วัด
-│   ├── exporter.ts             # ส่งออก Word (.docx) แผนการสอน 11 หัวข้อ
-│   ├── gemini.ts               # เชื่อมต่อ Gemini REST API (BYOK & Worker Proxy)
-│   ├── longTermExporter.ts     # ส่งออก Word (.docx) โครงการระยะยาว 5 ส่วน (9,000 DXA)
-│   ├── longTermModule.ts       # ตัวจัดการ Wizard 10 ขั้นตอน โครงการระยะยาว และ A4 Preview
-│   ├── longTermTemplates.ts    # Prompts & Fallback Engine ของโครงการระยะยาว
-│   ├── main.ts                 # ตัวควบคุมหลักหน้าแรก EduPlan AI (Navigation Hub, Wizard, Rubric)
-│   ├── rubricExporter.ts       # ส่งออก Word (.docx) เกณฑ์รูบริกและตารางเกณฑ์ตัดสินคะแนน
-│   ├── style.css               # สไตล์หลัก Tailwind CSS, Font-face และ Print Media
-│   ├── telemetry.ts            # ส่งสถิตินิรนามเพื่อการวิจัยไปยัง Google Sheets
-│   ├── templates.ts            # Prompts & Fallback สำหรับแผนการสอนและรูบริก
-│   └── types.ts                # TypeScript Interfaces ของระบบหลัก
+│   │   │   ├── AssignmentsTab.ts     # จัดการงาน, คะแนน และคำนวณ startCol
+│   │   │   ├── AttendanceTab.ts      # เช็คชื่อรายวัน/คาบ และโหมดหัวคอลัมน์
+│   │   │   ├── ClassroomHub.ts       # คลังห้องเรียน, Wizard สร้างห้อง, รับห้องเรียนร่วม
+│   │   │   ├── CollaboratorModal.ts  # จัดการผู้ร่วมสอนสูงสุด 5 คน (RBAC)
+│   │   │   ├── ColumnMapperModal.ts  # แมปคอลัมน์ 6 สี + Merged Cells Preview
+│   │   │   ├── SettingsTab.ts        # แก้ไขห้อง, Master Roster Sync, Mapping Preview
+│   │   │   └── TopBar.ts             # Two-Tier TopBar, Pull-First Sync & Spotlight Tour 23 สเต็ป
+│   │   ├── classroom.css             # สไตล์ EduPlan Class + Mobile Card Responsive + Tour Spotlight
+│   │   ├── db.ts                     # Dexie IndexedDB (eduplan_classroom 5 ตาราง + Tombstones)
+│   │   ├── excelService.ts           # ExcelJS Import/Export .xlsx 3 แท็บ
+│   │   ├── googleAuth.ts             # Google Identity Services (5 Public Scopes)
+│   │   ├── googleSheets.ts           # Sheets batchGet Live Pull, Custom Roster Sync, Picker, AppData
+│   │   ├── main.ts                   # Router, Auto-Pull เข้าห้องเรียน และ Lifecycle Controller
+│   │   ├── realtimeSync.ts           # Smart Polling (12s), Visibility/Focus Sync (3s Debounce) & Conflict Banner
+│   │   └── types.ts                  # Types, Column Parser, Merge Layout & Vector SVG Icons
+│   ├── vault/                        # โมดูล EduPlan Local Document Vault (#vault-view)
+│   │   ├── vaultDb.ts                # Dexie eduplan_vault_db (folders, files), Deep Clone, Cycle Guard, Delete
+│   │   ├── vaultBackup.ts            # Export / Import Backup .json (Merge UUID Remap, Replace, Prototype Guard)
+│   │   ├── saveModal.ts              # Modal จัดเก็บไฟล์รายชิ้น & Batch Save All + สร้างโฟลเดอร์ใน Modal
+│   │   ├── folderModal.ts            # Modal สร้าง/ตกแต่งสีโฟลเดอร์ + Safe Delete Modal + SVG Icons & Toast
+│   │   ├── contextMenu.ts            # Custom Right-Click / Kebab Context Menu + File Info / Rename / Move Modals
+│   │   ├── vaultViewer.ts            # Unified Fullscreen A4 Viewer & Live Editor (lesson_plan, rubric, long_term)
+│   │   ├── vaultView.ts              # Workspace คลังเอกสาร (Search, Filter, Breadcrumb Drop Zone, Drag & Drop, Back Nav)
+│   │   └── vault.css                 # สไตล์ Vault, Drag Highlight, Context Menu & @media print Viewer Isolation
+│   ├── batchExporter.ts              # ส่งออก Batch .docx และ .zip (PizZip)
+│   ├── batchQueue.ts                 # คิวสร้างแผนเบื้องหลัง (Dexie eduplan_batch_structure_db) & Auto-Resume 429
+│   ├── batchStructureView.ts         # Workspace โครงสร้างรายวิชา, BYOK Gatekeeper, Inspector, A4 Preview & Vault Save
+│   ├── config.ts                     # Worker Endpoint, Tiered Models (kpa/fast/precision), Admin Hash
+│   ├── curriculum.ts                 # ค้นหาและคัดกรองตัวชี้วัดจาก curriculum.json
+│   ├── exporter.ts                   # ส่งออก Word (.docx) แผน 11 หัวข้อ & Rich-Text HTML
+│   ├── gemini.ts                     # Gemini API Client (Worker Proxy + BYOK + callGeminiByokFastOnly)
+│   ├── longTermExporter.ts           # ส่งออก Word (.docx) โครงการระยะยาว 5 ส่วน & คัดลอกแยกรายส่วน 1–5
+│   ├── longTermModule.ts             # Controller โครงการระยะยาว 5 ส่วน, A4 Preview & Vault Save
+│   ├── longTermTemplates.ts          # Prompts & Fallback ของโครงการระยะยาว
+│   ├── main.ts                       # Controller หลักหน้า index.html (Hub, Lesson Plan, Rubric, Vault Routing)
+│   ├── mammoth.d.ts                  # Type declaration สำหรับ mammoth
+│   ├── rubricExporter.ts             # ส่งออก Word (.docx) เกณฑ์รูบริก K-P-A & คัดลอกแยกรายประเด็น
+│   ├── structureParser.ts            # Dual-Mode Parser แกะไฟล์โครงสร้างรายวิชา .docx
+│   ├── style.css                     # Tailwind CSS, TH Sarabun @font-face & Print Media
+│   ├── telemetry.ts                  # ส่งสถิติการใช้งานเพื่อการวิจัยไปยัง Google Apps Script
+│   ├── templates.ts                  # Prompts, Fallback แผน 11 หัวข้อ/รูบริก & XSS-Safe Activities Formatter
+│   └── types.ts                      # TypeScript Interfaces ของระบบหลัก
 ├── worker/
-│   ├── worker.js               # Cloudflare Worker Edge Proxy (Multi-Key & Waterfall)
-│   └── wrangler.toml           # การตั้งค่า Deploy Cloudflare Worker & KV Binding
-├── index.html                  # หน้าหลัก EduPlan AI (2x2 Grid Hub, แผน, รูบริก, โครงการ)
-├── classroom.html              # หน้าแอปพลิเคชัน EduPlan Class (Standalone MPA)
-├── package.json                # รายการไลบรารีและคำสั่ง npm.cmd
-├── tailwind.config.js          # คอนฟิกชุดสีและ Layout
-├── tsconfig.json               # คอนฟิก TypeScript
-├── vite.config.ts              # คอนฟิก Vite Multi-Page Build (index.html + classroom.html)
-├── can.md                      # [เอกสารนี้] สรุปสถาปัตยกรรมและความสามารถทั้งระบบ ฉบับสมบูรณ์
-├── ReviewIDE.md                # บันทึกประวัติและผลการทดสอบการพัฒนาทุกรอบ
-└── README.md                   # คู่มือเริ่มต้นการใช้งานและภาพรวมโปรเจกต์
+│   ├── worker.js                     # Cloudflare Worker Edge Proxy (Multi-Key, KV & Waterfall)
+│   └── wrangler.toml                 # คอนฟิก Cloudflare Worker & KV Binding
+├── index.html                        # หน้าหลัก EduPlan AI (Home Hub + 4 Generators + Local Document Vault)
+├── classroom.html                    # หน้าแอปพลิเคชัน EduPlan Class (Standalone MPA)
+├── package.json                      # Dependencies & Scripts (`npm.cmd run build`)
+├── tailwind.config.js                # คอนฟิก Tailwind CSS
+├── tsconfig.json                     # คอนฟิก TypeScript
+├── vite.config.ts                    # คอนฟิก Vite Multi-Page Build (`index.html` + `classroom.html`)
+├── can.md                            # [เอกสารนี้] สรุปความสามารถ โครงสร้าง และสถาปัตยกรรมทั้งระบบ
+├── ReviewIDE.md                      # บันทึกประวัติการพัฒนาและผลตรวจสอบทุกรอบ
+└── README.md                         # คู่มือเริ่มต้นใช้งานโปรเจกต์
 ```
 
 ---
@@ -232,22 +253,20 @@ Eduplan/
 ## 5. การวิเคราะห์ทางเทคนิค: ข้อดี ข้อเสีย และข้อเสนอแนะ (Pros, Cons & Recommendations)
 
 ### ข้อดีของระบบ (Key Advantages)
-1. **ระบบนิเวศการศึกษาที่ครบวงจรที่สุด (Complete Ecosystem):** ครอบคลุมตั้งแต่การวางแผนระยะยาว (Syllabus), แผนการสอนรายชั่วโมง (วPA), เกณฑ์ประเมิน (Rubric), ไปจนถึงการปฏิบัติงานจริงในชั้นเรียน (Classroom Attendance & Grading) ในที่เดียว
-2. **ต้นทุนโครงสร้างพื้นฐาน 0 บาท (Zero Server Cost):** ฝั่งเว็บรันบน GitHub Pages ฟรี 100%, ระบบฐานข้อมูลใช้ IndexedDB ในเครื่องครู, ระบบคลาวด์ใช้ Google Drive/Sheets ของครูเอง และ AI Gateway รันบน Cloudflare Worker Free Tier
-3. **ความเสถียรและความพร้อมใช้งานสูงสุด (High Availability):** สลับคีย์ AI 1-10 ทันทีใน 0ms เมื่อเจอ Rate Limit และมีระบบ Fallback Engine สร้างเอกสารจำลองให้ครูได้ทันทีแม้อินเทอร์เน็ตหลุด
-4. **ความถูกต้องตามระเบียบงานสารบรรณ 100%:** ไฟล์ Word `.docx` ทุกประเภทถูกล็อกขนาดตาราง 9,000 DXA ขอบกระดาษ 1 นิ้วรอบด้าน ฟอนต์ `TH SarabunPSK` แท้ พร้อมล้างสระลอยวรรคขาด นำไปพิมพ์ยื่นประเมินได้ทันที
-5. **ความปลอดภัยและสิทธิส่วนบุคคล (PDPA & Security First):** ไม่มีการเก็บข้อมูลนักเรียนบนเซิร์ฟเวอร์ส่วนกลาง, สกัดไฟล์ในเครื่องครู, ไม่มี Client Secret หลุดขึ้น Git, และป้องกัน Formula Injection
+1. **ระบบนิเวศการศึกษาครบวงจร 6 โมดูล:** ตั้งแต่แผนระยะยาว -> เจนแผนทั้งเทอมเป็น `.zip` -> แผนรายชั่วโมง วPA -> รูบริก -> จัดเก็บและแก้ไขเอกสารทั้งหมดในคลังส่วนตัว -> เช็คชื่อและเก็บคะแนนจริงบนมือถือพร้อมซิงก์ Google Sheets
+2. **ต้นทุนโครงสร้างพื้นฐาน 0 บาท (Zero Server Cost):** โฮสต์บน GitHub Pages, ฐานข้อมูลฝั่งเบราว์เซอร์ 3 ก้อนแยกอิสระ (`eduplan_vault_db`, `eduplan_classroom`, `eduplan_batch_structure_db`), คลาวด์บน Google Drive/Sheets ของครู, และ Edge Proxy บน Cloudflare Worker Free Tier
+3. **Local Document Vault แยกอิสระและพกพาได้:** Deep Clone แยกขาดจากหน้าเจนหลัก, โฟลเดอร์ซ้อนไม่จำกัดชั้นพร้อม Cycle Guard และย้อนกลับทีละขั้น, แก้ไขสด A4 + คัดลอกทีละส่วน + โหลด `.docx`, และย้ายเครื่องได้ด้วยไฟล์สำรอง `.json` (Merge/Replace)
+4. **ความถูกต้องตามระเบียบงานสารบรรณ:** ส่งออก `.docx` 9,000 DXA ขอบ 1 นิ้ว ฟอนต์ `TH SarabunPSK` แท้ พร้อมล้างสระลอยวรรคขาด
+5. **ความปลอดภัยระดับ Production:** Zero Secret Leak, XSS Escaping ครบทุกพรีวิว, Prototype Pollution Guard สำหรับ Backup Import, `valueInputOption: 'RAW'`, `safeHttpsUrl()`, และ Public OAuth Scopes + Privacy Policy
 
 ### ข้อเสียและข้อควรระวัง (Limitations & Caveats)
-1. **การใช้งานหลายอุปกรณ์ในโหมด Local:** หากครูไม่ได้ล็อกอินด้วย Google ข้อมูลห้องเรียนจะถูกเก็บเฉพาะในเบราว์เซอร์ของเครื่องนั้น หากเปลี่ยนเครื่องหรือล้างข้อมูลเบราว์เซอร์ ข้อมูลอาจสูญหายได้ (ระบบจึงมีคำเตือนแนะนำให้ล็อกอิน Google เสมอ)
-2. **ขนาดไฟล์ฐานข้อมูลหลักสูตร (~970 KB):** การเปิดหน้าเว็บครั้งแรกอาจใช้เวลาโหลด 1–2 วินาทีบนเครือข่ายความเร็วต่ำ
-3. **ข้อจำกัดของ Google API Quota รายบุคคล:** การซิงก์ Google Sheets ถี่เกินไปอาจชน Rate Limit ของ Google Sheets API (ระบบจึงมีปุ่มให้กดซิงก์แบบ Batch Update)
+1. **ข้อจำกัด Google OAuth Branding บน `github.io`:** แม้ 5 Scopes ปัจจุบันเปิดใช้โหมด Public ได้ไม่จำกัดผู้ใช้ แต่ Google มักปฏิเสธการยืนยัน Brand/Logo บน Public Suffix Domain (`*.github.io`) จนกว่าจะผูก Custom Domain ของตัวเอง
+2. **ข้อจำกัดพื้นที่ IndexedDB ของแต่ละเบราว์เซอร์:** ข้อมูลคลังเอกสารอยู่ในเครื่องผู้ใช้ แนะนำกด "สำรองข้อมูล (Export `.json`)" เก็บไว้เป็นระยะก่อนล้างข้อมูลเบราว์เซอร์หรือย้ายเครื่อง
+3. **ขนาดไฟล์ `curriculum.json` (~970 KB):** การโหลดครั้งแรกบนเครือข่ายช้าอาจใช้เวลาเพิ่ม 1–2 วินาที
+4. **ข้อจำกัดของ ExcelJS + `uuid`:** `npm audit --omit=dev` รายงาน 2 moderate vulnerabilities ใน transitive package `uuid` ของ `exceljs` (ฝั่ง client-side export เท่านั้น ไม่มีผลกระทบฝั่ง server และไม่สั่ง `--force` เพื่อหลีกเลี่ยง breaking downgrade ของ `exceljs`)
 
-### ข้อแนะนำสำหรับการพัฒนาในอนาคต (Actionable Recommendations)
-1. **การทำ Progressive Web App (PWA):** เพิ่ม `manifest.json` และ Service Worker เพื่อให้ครูสามารถติดตั้ง EduPlan AI เป็นแอปบน iPad, แท็บเล็ต หรือมือถือ และเปิดใช้งานแบบออฟไลน์ได้ 100%
-2. **การแยก Chunk ฐานข้อมูลหลักสูตร:** แยก `curriculum.json` เป็นไฟล์ย่อยตามระดับชั้น (ปฐมวัย, ประถม, มัธยม) โหลดเฉพาะชั้นที่ครูเลือก เพื่อเพิ่มความเร็วในการเปิดหน้าเว็บครั้งแรก
-3. **การนำเข้ารายชื่อจาก Google Classroom:** ต่อยอด Google OAuth Scopes เพิ่มความสามารถดึงรายชื่อนักเรียนจาก Google Classroom โดยตรงเข้ามายัง EduPlan Class
-4. **การคำนวณและสรุปเกรดอัตโนมัติ:** นำคะแนนเก็บจากแท็บการส่งงานและคะแนนจิตพิสัยจากการมาเรียน มาประมวลผลตัดเกรด (เกรด 4 ถึง 0) ลงในตารางสรุปผลการเรียนอัตโนมัติ
-
----
-*จัดทำขึ้นโดยละเอียดเพื่อเป็นเอกสารอ้างอิงสถาปัตยกรรมระบบ EduPlan AI Suite ล่าสุดตรงตาม Source Code ทุกประการ*
+### ข้อเสนอแนะสำหรับการพัฒนาต่อ (Actionable Recommendations)
+1. **ผูก Custom Domain + อัปเดตโลโก้แบรนด์:** จดโดเมนส่วนตัวผูกกับ GitHub Pages + ยืนยัน Search Console (DNS TXT) และนำโลโก้ `ICON_Name.jpg` ตั้งค่าเป็นโลโก้หลักของเว็บและ GCP Branding
+2. **รองรับ PWA (Offline Installable App):** เพิ่ม `manifest.json` และ Service Worker เพื่อให้ใช้งานคลังเอกสารและห้องเรียนแบบออฟไลน์เต็มรูปแบบได้จากหน้าจอโฮมมือถือ
+3. **แยก Chunk `curriculum.json` ตามระดับชั้น:** โหลดเฉพาะช่วงชั้นที่ครูเลือกเพื่อลด Initial Payload
+4. **ระบบสรุปผลการเรียน/ตัดเกรดอัตโนมัติ + ซิงก์ Vault ขึ้น Google Drive (Optional):** คำนวณคะแนนเก็บเป็นเกรด 4–0 ใน EduPlan Class และเพิ่มตัวเลือกสำรองไฟล์ Backup `.json` ของ Vault ขึ้น Google Drive AppData

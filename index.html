@@ -237,7 +237,7 @@
         </div>
 
         <!-- Card 5: EduPlan Class (Classroom Management Beta) -->
-        <div class="mode-card md:col-span-2 group hover:border-amber-500 hover:shadow-lg transition-all flex flex-col justify-between p-6 sm:p-7 bg-white rounded-2xl border border-slate-200">
+        <div class="mode-card group hover:border-amber-500 hover:shadow-lg transition-all flex flex-col justify-between p-6 sm:p-7 bg-white rounded-2xl border border-slate-200">
           <div>
             <div class="flex items-center justify-between mb-5">
               <div class="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100 shadow-xs group-hover:scale-105 transition-transform">
@@ -270,6 +270,36 @@
           <a href="./classroom.html" id="btn-nav-classroom" class="w-full bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white py-3 px-4 rounded-xl font-bold flex items-center justify-center gap-2 cursor-pointer shadow-sm group-hover:shadow-md transition-all no-underline">
             <span>เข้าสู่ระบบจัดการห้องเรียน (EduPlan Class)</span>
           </a>
+        </div>
+
+        <!-- Card 6: EduPlan Local Document Vault -->
+        <div class="mode-card group hover:border-blue-500 hover:shadow-lg transition-all flex flex-col justify-between p-6 sm:p-7 bg-white rounded-2xl border border-slate-200">
+          <div>
+            <div class="flex items-center justify-between mb-5 gap-2">
+              <div class="w-14 h-14 rounded-2xl bg-sky-50 text-blue-600 flex items-center justify-center border border-sky-100 shadow-xs group-hover:scale-105 transition-transform">
+                <svg class="w-7 h-7 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z" />
+                </svg>
+              </div>
+              <span id="vault-home-badge" class="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200/80 px-2.5 py-1 rounded-full">
+                0 ไฟล์ • 0 โฟลเดอร์
+              </span>
+            </div>
+            <h2 class="text-xl font-bold text-slate-900 mb-2 group-hover:text-blue-600 transition-colors">
+              การจัดเก็บข้อมูล (คลังไฟล์เอกสาร)
+            </h2>
+            <p class="text-slate-600 text-xs sm:text-sm leading-relaxed mb-4">
+              คลังเอกสารส่วนตัวแบบออฟไลน์ในเครื่อง จัดระเบียบแผนการสอน รูบริก และโครงการระยะยาวด้วยโฟลเดอร์ซ้อนไม่จำกัดชั้น พร้อมแก้ไขและส่งออก Word ได้ทุกเมื่อ
+            </p>
+            <ul class="text-xs text-slate-500 space-y-1.5 mb-6">
+              <li class="flex items-center gap-1.5"><svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg> โฟลเดอร์ซ้อนไม่จำกัดชั้น เปลี่ยนสี และลากวางจัดหมวดหมู่</li>
+              <li class="flex items-center gap-1.5"><svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg> เปิดดู แก้ไขสด คัดลอกทีละส่วน และโหลด Word (.docx)</li>
+              <li class="flex items-center gap-1.5"><svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg> สำรองและนำเข้าข้อมูลทั้งคลังเป็นไฟล์ Backup (.json)</li>
+            </ul>
+          </div>
+          <button id="btn-nav-vault" type="button" class="w-full bg-gradient-to-r from-slate-800 to-blue-700 hover:from-slate-900 hover:to-blue-800 text-white py-3 px-4 rounded-xl font-bold flex items-center justify-center gap-2 cursor-pointer shadow-sm group-hover:shadow-md transition-all">
+            <span>เปิดคลังจัดเก็บข้อมูล →</span>
+          </button>
         </div>
       </div>
     </section>
@@ -1056,6 +1086,10 @@
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-save-lesson-vault" type="button" class="btn-secondary text-sm flex items-center gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50">
+            <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" /></svg>
+            <span>จัดเก็บไฟล์</span>
+          </button>
           <button id="btn-copy-all" class="btn-secondary text-sm flex items-center gap-1.5">
             <svg class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
             <span>คัดลอกทั้งแผน (สำหรับ Word)</span>
@@ -1227,6 +1261,10 @@
               <p class="text-xs text-slate-500">สามารถคลิกแก้ไขข้อความในตารางได้โดยตรงก่อนส่งออก</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-save-rubric-vault" type="button" class="btn-secondary text-xs sm:text-sm py-2 px-3.5 rounded-lg font-bold flex items-center gap-1.5 cursor-pointer border-blue-200 text-blue-700 hover:bg-blue-50">
+                <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" /></svg>
+                <span>จัดเก็บไฟล์</span>
+              </button>
               <button id="btn-copy-rubric" class="btn-secondary text-xs sm:text-sm py-2 px-3.5 rounded-lg font-bold flex items-center gap-1.5 cursor-pointer">
                 <svg class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
                 <span>คัดลอกตาราง</span>
@@ -1891,6 +1929,10 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="lt-btn-save-vault" class="btn-secondary text-xs sm:text-sm py-2 px-3.5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer border-blue-200 text-blue-700 hover:bg-blue-50">
+              <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" /></svg>
+              <span>จัดเก็บไฟล์</span>
+            </button>
             <button type="button" id="lt-btn-copy-word" class="btn-secondary text-xs sm:text-sm py-2 px-3.5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
               <span>คัดลอกทั้งแผน (สำหรับ Word)</span>
@@ -1935,6 +1977,13 @@
     <!-- ============================================================ -->
     <section id="batch-structure-section" class="hidden animate-fade-in py-4 sm:py-6">
       <!-- Rendered dynamically via batchStructureController -->
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- VIEW: EDUPLAN LOCAL DOCUMENT VAULT (การจัดเก็บข้อมูล) -->
+    <!-- ============================================================ -->
+    <section id="vault-view" class="hidden animate-fade-in py-4 sm:py-6">
+      <!-- Rendered dynamically via vaultController -->
     </section>
 
   </main>

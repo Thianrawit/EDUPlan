@@ -795,10 +795,12 @@ export async function generateLessonPlanDocxBlob(data: LessonPlanData): Promise<
 /**
  * ดาวน์โหลดไฟล์ .docx มาตรฐาน 11 หัวข้อ
  */
-export async function exportToDocx(data: LessonPlanData): Promise<void> {
+export async function exportToDocx(data: LessonPlanData, customFilename?: string): Promise<void> {
   const blob = await generateLessonPlanDocxBlob(data);
-  const filename = `แผนจัดการเรียนรู้_${(data.topic || 'บทเรียน').replace(/\s+/g, '_')}_${data.grade}.docx`;
-  saveAs(blob, filename);
+  const defaultName = `แผนจัดการเรียนรู้_${(data.topic || 'บทเรียน').replace(/\s+/g, '_')}_${data.grade}`;
+  const rawName = (customFilename && customFilename.trim()) ? customFilename.trim() : defaultName;
+  const safeName = rawName.replace(/[\\/:*?"<>|]/g, '_').replace(/\.docx$/i, '').substring(0, 120) || 'แผนจัดการเรียนรู้';
+  saveAs(blob, `${safeName}.docx`);
 }
 
 /**
@@ -818,7 +820,7 @@ function buildEvaluationHtmlTable(data: LessonPlanData): string {
     trs += `
       <tr>
         <td style="border:1px solid #000; padding:6px 8px; font-family:'TH SarabunPSK',Sarabun; font-size:16pt; vertical-align:top; width:30%;">
-          <strong>${r.dimension}</strong><br/>${escapeHtml(r.objective).replace(/\n/g, '<br/>')}
+          <strong>${escapeHtml(r.dimension)}</strong><br/>${escapeHtml(r.objective).replace(/\n/g, '<br/>')}
         </td>
         <td style="border:1px solid #000; padding:6px 8px; font-family:'TH SarabunPSK',Sarabun; font-size:16pt; vertical-align:top; width:24%;">
           ${escapeHtml(r.method).replace(/\n/g, '<br/>')}

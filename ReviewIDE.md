@@ -1,3 +1,120 @@
+# บันทึกการตรวจข้อผิดพลาด ความปลอดภัย อัปเดต `can.md` และ Push ขึ้น GitHub (ReviewIDE.md)
+**EduPlan AI Suite — Full Error & Security Hardening + `can.md` v4.1.0**
+- วันที่และเวลา: 2026-11-23 11:34 (UTC+7)
+
+## 1. ช่องโหว่ความปลอดภัยที่ตรวจพบและปิดเรียบร้อย (Security Hardening)
+1. **Stored XSS ใน `formatActivitiesToHtml()` (`src/templates.ts`):** เดิมแทรกข้อความแต่ละบรรทัดเข้า `<div>${line}</div>` โดยไม่ผ่าน HTML escaping ซึ่งเสี่ยงต่อการรันสคริปต์เมื่อโหลดแผนหรือไฟล์ Backup `.json` — เพิ่ม `escapeActivityHtml()` ครอบครบทุกบรรทัด (คุ้มครองพร้อมกันทั้ง Lesson Plan Preview, Batch A4 Preview และ Vault Viewer)
+2. **XSS ใน `renderRubricPreview()` (`src/main.ts`) และ `buildEvaluationHtmlTable()` (`src/exporter.ts`):** ครอบ `escapeHtml()` บน `scaleLabels`, `crit.aspect`, `crit.target`, `descriptors` และ `r.dimension` ครบถ้วน
+3. **XSS ใน `renderPreview()` (`src/longTermModule.ts`):** เพิ่ม `escapeLtHtml()` ครอบทุกฟิลด์ที่แสดงผลใน A4 Preview (ส่วนที่ 1–4)
+4. **Prototype Pollution & Large File DoS Guard (`src/vault/vaultBackup.ts`):**
+   - เพิ่มตัวจำกัดขนาดไฟล์ Backup นำเข้าไม่เกิน 25 MB (`MAX_BACKUP_FILE_BYTES`)
+   - ปฏิเสธ `Array` payload และเพิ่ม `stripDangerousKeys()` ล้างคีย์ `__proto__`, `constructor`, `prototype` แบบ Recursive ก่อนเก็บลง `eduplan_vault_db`
+
+## 2. ผลตรวจความปลอดภัยและคุณภาพโค้ดทั้งระบบ
+- **TypeScript & Production Build:** `npx.cmd tsc --noEmit` + `npm.cmd run build` ผ่าน 100% (Exit Code 0)
+- **Cloudflare Worker Syntax:** `node --check worker/worker.js` ผ่าน 0 error
+- **Secret / Env Audit:** ไม่มีไฟล์ `.env` หรือ API Key (`AIza...`, `sk-...`) หลุดใน Git (มีเฉพาะ `.env.example`)
+- **Static Vulnerability Scan (`src/*`, `src/vault/*`, `src/classroom/*`, `worker/*`):**
+  - `eval(` / `new Function(` / `document.write(` / `javascript:` URI / `USER_ENTERED`: **0 รายการ**
+  - `target="_blank"` ที่ขาด `rel="noopener"`: **0 รายการ**
+  - Vault Verification Suite (`verify_vault.mjs`): ผ่านครบ (Isolation, Zero-Emoji, Cycle Guard, Deep Clone, Merge UUID Remap)
+- **Dependency Audit (`npm.cmd audit --omit=dev`):** `0 critical`, `0 high`, `2 moderate` (transitive `uuid` ใต้ `exceljs` ฝั่ง client เท่านั้น — คงเวอร์ชันไว้เพื่อไม่ให้เกิด breaking downgrade)
+
+## 3. การอัปเดตเอกสาร `can.md` (v4.1.0)
+- อัปเดตเป็น **6 เสาหลัก** เพิ่มรายละเอียด **โมดูลที่ 6: EduPlan Local Document Vault (`src/vault/*`)**, Step-by-step Folder Back Navigation (`goBack` + `popstate`), แผนผังไฟล์ `src/vault/` ทั้ง 8 ไฟล์, และการป้องกัน XSS / Prototype Pollution ล่าสุดครบถ้วน
+
+---
+
+# บันทึกการปรับปรุงการย้อนกลับในโฟลเดอร์คลังเอกสาร (ReviewIDE.md)
+**EduPlan Local Document Vault — Step-by-Step Folder Back Navigation**
+- วันที่และเวลา: 2026-11-23 11:11 (UTC+7)
+
+## การแก้ไข
+1. **`src/vault/vaultView.ts`**:
+   - เพิ่มเมธอด `goBack()` และ `navigateToFolder(folderId)`: เมื่ออยู่ในโฟลเดอร์ย่อย (`currentFolderId !== null`) การกดปุ่มย้อนกลับจะถอยขึ้นไปโฟลเดอร์ต้นทาง (`parentId`) ทีละระดับจนถึง `Root` (`null`) และเมื่อถึง `Root` แล้วกดย้อนกลับอีกครั้งจึงจะออกไปยังหน้าหลัก (Home Hub)
+   - ปรับข้อความและ Tooltip ของปุ่ม `#vault-btn-back-home` แบบไดนามิก (`ย้อนกลับ` + แสดงชื่อโฟลเดอร์แม่/Root ใน tooltip เมื่ออยู่ในโฟลเดอร์ย่อย และเปลี่ยนเป็น `กลับหน้าหลัก` เมื่ออยู่ที่ Root)
+   - เพิ่มการรองรับปุ่ม Back ของเบราว์เซอร์/มือถือ (`window.addEventListener('popstate', ...)`) ร่วมกับ `history.pushState`/`replaceState` เพื่อถอยทีละชั้นโฟลเดอร์เช่นเดียวกัน (ไม่เด้งหลุดออกจากเว็บ และไม่รบกวนขณะเปิด Document Viewer หรือ Modal)
+2. **`src/main.ts`**:
+   - ปรับปุ่ม `#btn-back-home` บน Top Navbar ให้เช็ค `state.mainView === 'vault'` แล้วเรียก `vaultController.goBack()` เพื่อย้อนขึ้นทีละชั้นโฟลเดอร์จนถึง Root ก่อนออกหน้าหลักเช่นเดียวกัน
+
+## ผลการตรวจสอบ
+- `npx.cmd tsc --noEmit` + `npm.cmd run build` ผ่าน 100% (Exit Code 0)
+- สคริปต์ตรวจสอบ `verify_vault.mjs` ผ่านครบ
+
+---
+
+# บันทึกการพัฒนาระบบจัดเก็บเอกสารในเครื่อง — EduPlan Local Document Vault (ReviewIDE.md)
+**EduPlan AI Suite — Local Document Vault (`eduplan_vault_db`)**
+- วันที่และเวลา: 2026-11-23 10:46 (UTC+7)
+- อ้างอิงสเปค: `eduplan_ai_master_prompts.md`
+
+## 1. โมดูลใหม่ที่สร้างใน `src/vault/` (ครบ 8 ไฟล์ตามสเปค)
+1. **`src/vault/vaultDb.ts`**
+   - สร้างฐานข้อมูล IndexedDB แยกอิสระผ่าน Dexie ชื่อ **`eduplan_vault_db`** v1 (`folders`, `files`) ไม่ผูกกับ `eduplan_classroom` หรือ `eduplan_batch_structure_db`
+   - รวม Type มาตรฐาน (`VaultDocType`, `VaultSourceMenuId`, `VaultFolder`, `VaultFileSummaryMeta`, `VaultFile`), จานสี Preset 10 สี (`VAULT_FOLDER_COLORS`), เมตาดาต้าป้ายสีประจำ 4 เมนู (`VAULT_SOURCE_META`), และ Pub/Sub `onVaultChange` ซิงก์ Badge หน้าหลักอัตโนมัติ
+   - Helpers ครบชุด: `deepClone` (`structuredClone` + JSON fallback), `escapeHtml`, `sanitizeHexColor`, `formatThaiDateTime` (พ.ศ.), `createFolder`, `updateFolder`, `isDescendantFolder` (Infinite Cycle Guard), `moveFileToFolder`, `moveFolderToFolder`, `getFolderFullPath`, `buildFolderTreeOptions`, `countFolderDescendants`, `deleteFolder(folderId, deleteContents)` (Dexie Transaction แยกโหมดลบถาวรทั้งหมด vs ย้ายข้อมูลขึ้น `parentId`), `saveFileToVault`, `saveManyFilesToVault`, `updateVaultFilePayload`, `updateVaultFileMeta`, `deleteVaultFile`
+2. **`src/vault/folderModal.ts`**
+   - Vector SVG Icons (Zero Emoji) + Toast รองรับปุ่มลัด `[ เปิดดูในคลังข้อมูล ]` (`showVaultToast`) + `openConfirmDialog`
+   - `openFolderModal`: สร้าง/แก้ไขชื่อโฟลเดอร์, เลือกสีจาก Preset 10 สี + `<input type="color">` พร้อม Live Preview
+   - `openDeleteFolderModal`: เรียก `countFolderDescendants` ก่อนลบทุกครั้ง; หากมีไฟล์/โฟลเดอร์ย่อย แสดงคำเตือนจำนวน `(X โฟลเดอร์ย่อย, Y ไฟล์)` พร้อม Checkbox `[ ] ลบไฟล์และโฟลเดอร์ย่อยข้างในทั้งหมดทิ้งถาวรด้วย` (ค่าเริ่มต้นไม่ติ๊ก)
+3. **`src/vault/saveModal.ts`**
+   - `openSaveToVaultModal`: Modal กลางสำหรับตั้งชื่อไฟล์, เลือกโฟลเดอร์ปลายทางแบบ Nested Tree (`หน้าหลัก (Root)` / `└─ ...`), ปุ่มลัด `+ สร้างโฟลเดอร์ใหม่` ใน Modal พร้อมเลือกทันที, ทำ Deep Clone ก่อนลง `eduplan_vault_db` และแสดง Toast ปุ่มลัด `[ เปิดดูในคลังข้อมูล ]`
+   - `openSaveBatchToVaultModal`: จัดเก็บแผนที่ `completed` ทั้งหมดจาก Batch ลงโฟลเดอร์ปลายทาง 1 โฟลเดอร์รวดเดียวแบบ Deep Clone
+4. **`src/vault/vaultViewer.ts`**
+   - Fullscreen A4 Document Viewer (`TH SarabunPSK`) พร้อม Toolbar: `← กลับไปคลังไฟล์` (แจ้งเตือนหากมีการแก้ไขค้าง), ป้าย `• มีการแก้ไขยังไม่บันทึก`, `บันทึกทับไฟล์เดิม` (อัปเดตเฉพาะ `eduplan_vault_db` ไม่กระทบหน้าเจนหลัก), `คัดลอกทั้งหมด (สำหรับ Word)`, `พิมพ์ / PDF` (`body.vault-viewer-printing`), และ `ดาวน์โหลด Word (.docx)` (ใช้ข้อมูลล่าสุดที่แก้ไข)
+   - รองรับครบ 3 ชนิดเอกสาร + แก้ไขสด `contenteditable` + คัดลอกทีละส่วน:
+     - `lesson_plan`: กระดาษ A4 ครบ 11 หัวข้อ + ตารางข้อ 9 + บันทึกหลังสอนข้อ 11 + ปุ่ม `คัดลอกหัวข้อนี้` ข้อ 1–11
+     - `rubric`: ตารางรูบริก K-P-A + ตารางเกณฑ์การให้คะแนน + ปุ่ม `คัดลอกประเด็นนี้` รายแถว และ `คัดลอกเกณฑ์การให้คะแนน`
+     - `long_term`: โครงการระยะยาว 5 ส่วนมาตรฐานราชการ + ปุ่ม `คัดลอกส่วนที่ 1–5` เป็น Rich-Text HTML
+5. **`src/vault/contextMenu.ts`**
+   - Custom Right-Click Context Menu + ปุ่ม `⋮` บนการ์ดไฟล์และโฟลเดอร์ พร้อม Viewport Clamping ไม่ล้นขอบจอ ปิดอัตโนมัติเมื่อคลิกนอกหรือกด `Esc`
+   - เมนูไฟล์ครบ 5 รายการ: `เปิดดู`, `ดาวน์โหลด (เป็น Word)` (ดาวน์โหลดทันทีโดยไม่ต้องเปิด Viewer), `ข้อมูลไฟล์` (Modal แสดงชื่อไฟล์, วันเวลาเจน/จัดเก็บ/แก้ไขล่าสุด พ.ศ., ป้ายเมนูต้นทาง, Full Path โฟลเดอร์, ข้อมูลย่อ), `เปลี่ยนชื่อ / ย้ายโฟลเดอร์`, `ลบไฟล์`
+   - เมนูโฟลเดอร์ครบ 4 รายการ: `เปิดโฟลเดอร์`, `แก้ไขชื่อและสี`, `ย้ายโฟลเดอร์` (กันลูปด้วย `buildFolderTreeOptions(folder.id)` + `moveFolderToFolder`), `ลบโฟลเดอร์`
+6. **`src/vault/vaultBackup.ts`**
+   - `exportVaultBackupJson`: ส่งออก `EduPlan_Vault_Backup_YYYY-MM-DD.json` (`{ app: "eduplan-vault", schemaVersion: 1, exportedAt, folders, files }`) ผ่าน `file-saver`
+   - `openImportBackupFlow` & `validateVaultBackupPayload` & `importVaultBackup`: ตรวจ Schema เข้มงวด พร้อม Modal สรุปจำนวนโฟลเดอร์/ไฟล์ และเลือกได้ 2 โหมดคือ **Merge (แนะนำ)** (สร้าง UUID ใหม่เมื่อ ID ชน + รีแมป `parentId`/`folderId` ทั้ง Tree) และ **Replace** (ล้างของเดิมและเขียนทับพร้อมแบนเนอร์เตือนสีแดง)
+7. **`src/vault/vaultView.ts`**
+   - Workspace `#vault-view`: Toolbar (`← กลับหน้าหลัก`, Search เรียลไทม์ข้ามทุกโฟลเดอร์พร้อมแสดง Path, Filter Pills 5 ตัวเลือก, `+ สร้างโฟลเดอร์`, Export/Import `.json`), แถบ Breadcrumb ซ้อนไม่จำกัดชั้นที่เป็น Drop Zone, การ์ดโฟลเดอร์ย้อมสี + การ์ดไฟล์, HTML5 Drag & Drop (ไฟล์->โฟลเดอร์, โฟลเดอร์->โฟลเดอร์พร้อม Cycle Guard, ไฟล์/โฟลเดอร์->Breadcrumb) พร้อมกรอบเส้นประสีน้ำเงิน
+8. **`src/vault/vault.css`**
+   - สไตล์ตรงตาม EduPlan Design System (`Sarabun` UI, `TH SarabunPSK` A4, `#F8FAFC`/`#FFFFFF`/`#E2E8F0`/`#2563EB`, ขอบมน `8.5px`/`20px`), Drag Highlight, Context Menu และ `@media print` แยกพิมพ์เฉพาะกระดาษ A4 ใน Viewer
+
+## 2. จุดเชื่อมต่อในไฟล์เดิม (Surgical Hooks Only)
+- **`index.html`**: เพิ่มการ์ดที่ 6 **"การจัดเก็บข้อมูล (คลังไฟล์เอกสาร)"** สมมาตรคู่กับ EduPlan Class บน Home Hub พร้อม Live Badge `#vault-home-badge`, เพิ่ม `<section id="vault-view">`, และเพิ่มปุ่ม `จัดเก็บไฟล์` (`#btn-save-lesson-vault`, `#btn-save-rubric-vault`, `#lt-btn-save-vault`)
+- **`src/main.ts`**: นำเข้า `./vault/vault.css` และ `vaultController` / `saveModal`, เพิ่ม view `'vault'` ใน `switchMainView`, ผูก `#btn-nav-vault`, `#btn-save-lesson-vault` (flush `contenteditable` ก่อน clone), `#btn-save-rubric-vault`, และลงทะเบียน `configureVaultNavigation`
+- **`src/longTermModule.ts`**: ผูก `#lt-btn-save-vault` เรียก `this.getPlanDataFromDOM()` ส่งเข้า `openSaveToVaultModal`
+- **`src/batchStructureView.ts`**: เพิ่มปุ่ม `จัดเก็บแผนที่เสร็จแล้วทั้งหมดเข้าคลัง` (`data-bs-action="save-all-vault"` พร้อมอัปเดตตัวเลขใน `updateDynamicPlanListUI`), ปุ่ม `จัดเก็บไฟล์` รายการ์ด (`data-bs-save-vault`), และปุ่ม `#bs-a4-save-vault` บน A4 Preview Modal
+- **`src/exporter.ts`, `src/rubricExporter.ts`, `src/longTermExporter.ts`**: เพิ่มพารามิเตอร์ตัวเลือก `customFilename?: string` บน `exportToDocx` / `exportRubricToDocx` / `exportLongTermToDocx` (Backward-compatible 100%), และเพิ่ม `getRubricCriterionCopyContent`, `getRubricGuideCopyContent`, `getLongTermSectionCopyContent` เพื่อรองรับคัดลอกทีละส่วนใน Viewer
+
+## 3. ผลการตรวจสอบ (Verification)
+- **TypeScript & Production Build:** `npx.cmd tsc --noEmit` และ `npm.cmd run build` (`tsc && vite build`) ผ่าน 100% (Exit Code 0, 431 modules transformed)
+- **Isolation Audit (`git status`):** ไม่มีการแก้ไข `classroom.html`, `src/classroom/*`, `worker/*`, `public/data/curriculum.json`, `public/templates/*` และไม่มีการแตะโค้ด AI Gateway / BYOK / Telemetry เดิม
+- **Security & Logic Verification (`verify_vault.mjs`):** ผ่าน 100% — ตรวจครบ 8 ไฟล์ใน `src/vault/`, Zero Emoji, ไม่มีการอ้างอิง DB อื่น, ไร้ `eval`/`new Function`/`javascript:`, ครบ DOM IDs ทั้ง 4 เมนู + Home Hub, ผ่านเคส Deep Clone Isolation, Infinite Cycle Guard (3 ชั้น + self), และ Merge UUID Collision Remapping
+- **หมายเหตุการทดสอบ Live Browser:** Chrome ในเครื่องไม่ได้เปิด Remote Debugging (`chrome://inspect/#remote-debugging`) จึงไม่ได้รัน Chrome DevTools อัตโนมัติ แนะนำเปิด `npm.cmd run dev` แล้วทดสอบคลิกจริงผ่านเบราว์เซอร์เพิ่มเติมได้ทันที
+
+---
+
+# บันทึกการอัปเดตเอกสารสถาปัตยกรรมระบบ `can.md` (ReviewIDE.md)
+**EduPlan AI Suite — Documentation Synchronization (v4.0.0)**
+- วันที่และเวลา: 2026-11-22 12:22 (UTC+7)
+
+## สรุปการอัปเดต `can.md` ให้ตรงกับซอร์สโค้ดปัจจุบัน
+1. **เพิ่มโมดูลหลักที่ 4 (Batch Lesson Plan Generator from `.docx`)** ให้ครบ 5 เสาหลักของระบบ:
+   - `structureParser.ts` (Dual-Mode Parser: Zero-Token DOM + AI Fast Fallback), `batchQueue.ts` (Dexie `eduplan_batch_structure_db`, 2.5s cooldown, 15s auto-resume 429, Floating Status Bar), `batchStructureView.ts` (BYOK Gatekeeper, 9-category Inspector + A4 Preview), และ `batchExporter.ts` (PizZip `.zip` Export)
+2. **แก้ไขรายละเอียดทางเทคนิคเดิมที่ไม่ตรงกับโค้ดจริง:**
+   - เปลี่ยนไลบรารี Excel จาก SheetJS เป็น **ExcelJS** และเพิ่ม **PizZip** ตาม `package.json`
+   - แก้โครงสร้างตาราง Dexie ของ EduPlan Class ให้ตรงกับ `src/classroom/db.ts` (`eduplan_classroom`: `classrooms`, `students`, `sessions`, `assignments`, `tombstones` 5 ตาราง)
+   - อัปเดตแผนผังไฟล์ในโปรเจกต์ให้ตรงกับไฟล์จริง (`CollaboratorModal.ts`, `realtimeSync.ts`, `batch*.ts`, `structureParser.ts`, `privacy.html`, `googled1de89f0001188ac.html`, `ICON_Name.jpg`) และลบชื่อไฟล์ที่ไม่มีอยู่จริง (`InteractiveTour.ts` ซึ่งอยู่ใน `TopBar.ts`)
+3. **เพิ่มฟีเจอร์ล่าสุดของ EduPlan Class ที่พัฒนาเสร็จแล้ว:**
+   - Collaborator RBAC สูงสุด 5 คน (`owner` / `creator` / `assistant` / `viewer`) + Google Picker (`eduplan_shared_rooms.json`)
+   - Custom Sheet Roster Sync (`pushCustomRosterToSheet`, `insertDimension`, ไม่ทับเซลล์สูตร) และ `findNextAvailableAssignmentColumn` / `assignmentStartCol`
+   - Sheet-to-Web Live Pull (`pullRoomFromGoogleSheet` ผ่าน `values:batchGet`, Auto-pull 3 จังหวะ: เข้าห้อง / `visibilitychange` & `window focus` Debounce 3 วิ / ปุ่มซิงก์แบบ Pull-First)
+   - Mobile Card Responsive Layout, Zero-Emoji SVG Icons (`icon()`), และ Public OAuth 5 Scopes + `public/privacy.html`
+
+## การตรวจสอบ
+- ตรวจสอบชื่อไฟล์ สัญลักษณ์ฟังก์ชัน และแพ็กเกจทั้งหมดเทียบกับ `package.json`, `src/*`, `src/classroom/*`, `public/*` และ `worker/worker.js` เรียบร้อยตรง 100%
+
+---
+
 # บันทึกการแก้ไขบั๊ก Sheet-to-Web Live Pull (ReviewIDE.md)
 **EduPlan Class — Google Sheet Source-of-Truth Live Sync (`pullRoomFromGoogleSheet`)**
 - วันที่และเวลา: 2026-11-21 16:49 (UTC+7)

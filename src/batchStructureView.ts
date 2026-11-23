@@ -42,9 +42,10 @@ import {
   exportSingleBatchPlanDocx,
   syncPlanHeaderWithJob,
 } from './batchExporter';
+import { openSaveBatchToVaultModal, openSaveToVaultModal } from './vault/saveModal';
 
 export interface BatchStructureCallbacks {
-  switchMainView: (view: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | 'batch-structure') => void;
+  switchMainView: (view: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | 'batch-structure' | 'vault') => void;
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -498,6 +499,13 @@ class BatchStructureController {
                   </button>`
             }
 
+            <button type="button" data-bs-action="save-all-vault" id="bs-btn-save-all-vault" ${completedCount > 0 ? '' : 'disabled'} class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer disabled:cursor-not-allowed flex items-center gap-2">
+              <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
+              </svg>
+              <span id="bs-btn-save-all-vault-label">จัดเก็บแผนที่เสร็จแล้วทั้งหมดเข้าคลัง (${completedCount})</span>
+            </button>
+
             <button type="button" data-bs-action="download-zip" id="bs-btn-download-zip" ${completedCount > 0 ? '' : 'disabled'} class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer disabled:cursor-not-allowed flex items-center gap-2">
               <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0l-3-3m3 3l3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
@@ -618,6 +626,12 @@ class BatchStructureController {
                   </svg>
                   <span>พรีวิว A4 / แก้ไข</span>
                 </button>
+                <button type="button" data-bs-save-vault="${plan.id}" class="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
+                  </svg>
+                  <span>จัดเก็บไฟล์</span>
+                </button>
                 <button type="button" data-bs-dl-one="${plan.id}" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5">
                   <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
@@ -665,6 +679,11 @@ class BatchStructureController {
     const zipLbl = document.getElementById('bs-btn-zip-label');
     if (zipBtn) zipBtn.disabled = completedCount === 0;
     if (zipLbl) zipLbl.textContent = `ดาวน์โหลดทั้งหมดเป็นไฟล์ .zip (${completedCount})`;
+
+    const vaultAllBtn = document.getElementById('bs-btn-save-all-vault') as HTMLButtonElement | null;
+    const vaultAllLbl = document.getElementById('bs-btn-save-all-vault-label');
+    if (vaultAllBtn) vaultAllBtn.disabled = completedCount === 0;
+    if (vaultAllLbl) vaultAllLbl.textContent = `จัดเก็บแผนที่เสร็จแล้วทั้งหมดเข้าคลัง (${completedCount})`;
 
     const genBtn = document.getElementById('bs-btn-generate-batch');
     if (genBtn) {
@@ -812,6 +831,29 @@ class BatchStructureController {
         return;
       }
 
+      const saveVaultBtn = target.closest<HTMLElement>('[data-bs-save-vault]');
+      if (saveVaultBtn) {
+        const plan = job.plans.find(p => p.id === saveVaultBtn.dataset.bsSaveVault);
+        if (plan && plan.status === 'completed' && plan.generatedPlan) {
+          const synced = syncPlanHeaderWithJob(plan, job);
+          const defaultTitle = `แผนที่ ${plan.planNumber} ${plan.topic || synced.topic || ''}`.trim();
+          void openSaveToVaultModal({
+            defaultTitle,
+            docType: 'lesson_plan',
+            sourceMenuId: 'batch_structure',
+            sourceMenuLabel: 'สร้างแผนจากโครงสร้างรายวิชา (.docx)',
+            payload: synced,
+            summaryMeta: {
+              subject: job.courseName || synced.subject || undefined,
+              grade: job.grade || synced.grade || undefined,
+              courseCode: job.courseCode || undefined,
+              topic: plan.topic || synced.topic || undefined,
+            },
+          });
+        }
+        return;
+      }
+
       const dlOneBtn = target.closest<HTMLElement>('[data-bs-dl-one]');
       if (dlOneBtn) {
         const plan = job.plans.find(p => p.id === dlOneBtn.dataset.bsDlOne);
@@ -914,6 +956,34 @@ class BatchStructureController {
 
       if (action === 'stop-queue') {
         stopBatchGeneration();
+        return;
+      }
+
+      if (action === 'save-all-vault') {
+        const completedPlans = job.plans.filter(p => p.status === 'completed' && p.generatedPlan);
+        if (completedPlans.length === 0) {
+          this.callbacks?.showToast('ยังไม่มีแผนที่สร้างเสร็จสมบูรณ์สำหรับจัดเก็บ', 'info');
+          return;
+        }
+        void openSaveBatchToVaultModal({
+          docType: 'lesson_plan',
+          sourceMenuId: 'batch_structure',
+          sourceMenuLabel: 'สร้างแผนจากโครงสร้างรายวิชา (.docx)',
+          suggestedFolderName: [job.courseCode, job.courseName].filter(Boolean).join(' '),
+          items: completedPlans.map(plan => {
+            const synced = syncPlanHeaderWithJob(plan, job);
+            return {
+              title: `แผนที่ ${plan.planNumber} ${plan.topic || synced.topic || ''}`.trim(),
+              payload: synced,
+              summaryMeta: {
+                subject: job.courseName || synced.subject || undefined,
+                grade: job.grade || synced.grade || undefined,
+                courseCode: job.courseCode || undefined,
+                topic: plan.topic || synced.topic || undefined,
+              },
+            };
+          }),
+        });
         return;
       }
 
@@ -1179,6 +1249,10 @@ class BatchStructureController {
             </h3>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="bs-a4-save-vault" class="btn-secondary text-xs py-2 px-3 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer border-blue-200 text-blue-700 hover:bg-blue-50">
+              <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" /></svg>
+              <span>จัดเก็บไฟล์</span>
+            </button>
             <button type="button" id="bs-a4-copy-all" class="btn-secondary text-xs py-2 px-3 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer">
               ${copyIconSvg}
               <span>คัดลอกทั้งแผน (สำหรับ Word)</span>
@@ -1398,6 +1472,28 @@ class BatchStructureController {
           ok ? `คัดลอกหัวข้อที่ ${secNum} เรียบร้อยแล้ว` : 'ไม่สามารถคัดลอกลงคลิปบอร์ดได้',
           ok ? 'success' : 'error'
         );
+      });
+    });
+
+    // ปุ่มจัดเก็บไฟล์ลงคลังข้อมูล (จากหน้าพรีวิว A4)
+    modal.querySelector('#bs-a4-save-vault')?.addEventListener('click', () => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+        document.activeElement.blur();
+      }
+      const synced = syncPlanHeaderWithJob(plan, job);
+      const defaultTitle = `แผนที่ ${plan.planNumber} ${plan.topic || synced.topic || ''}`.trim();
+      void openSaveToVaultModal({
+        defaultTitle,
+        docType: 'lesson_plan',
+        sourceMenuId: 'batch_structure',
+        sourceMenuLabel: 'สร้างแผนจากโครงสร้างรายวิชา (.docx)',
+        payload: synced,
+        summaryMeta: {
+          subject: job.courseName || synced.subject || undefined,
+          grade: job.grade || synced.grade || undefined,
+          courseCode: job.courseCode || undefined,
+          topic: plan.topic || synced.topic || undefined,
+        },
       });
     });
 
