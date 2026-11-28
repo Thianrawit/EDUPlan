@@ -1,3 +1,26 @@
+# บันทึกการแก้ไขหน้าสร้างแผนจากโครงสร้างรายวิชา — Inspector Modal & Parser Header Extraction (ReviewIDE.md)
+**EduPlan AI — Batch Course Structure UI & Metadata Parser Fix**
+- วันที่และเวลา: 2026-11-25 20:35 (UTC+7)
+
+## ปัญหาที่ตรวจพบและแก้ไข
+1. **หน้าต่าง `ดู / แก้ไขรายละเอียดข้อมูลตั้งต้นของแผน` แคบและข้อความตกบรรทัด (`src/style.css`, `src/batchStructureView.ts`):**
+   - **สาเหตุ:** ใน `src/style.css` คลาส `.modal-content` ล็อก `max-width: 520px` โดยไม่มีตัว override `.modal-content.max-w-3xl` ทำให้หน้าต่าง Inspector ถูกบีบเหลือ 520px แม้กำหนด `max-w-3xl`
+   - **การแก้ไข:**
+     - เพิ่ม `.modal-content.max-w-3xl` (`48rem`), `.modal-content.max-w-6xl` (`72rem`), `.modal-content.max-w-7xl` (`80rem`) ใน `src/style.css`
+     - ขยาย `openInspectorModal()` ใน `src/batchStructureView.ts` เป็น `max-w-6xl w-[96vw] max-h-[94vh]`, ปรับ Grid เป็น `md:grid-cols-12` / `lg:grid-cols-2` / `lg:grid-cols-3`, ใส่ `whitespace-nowrap` บน label หัวข้อทุกช่อง, เพิ่มขนาดตัวอักษรเป็น `text-sm`, และเพิ่ม Auto-grow ขยายความสูง Textarea อัตโนมัติ (สูงสุด 260px) พร้อมลากปรับขนาด `resize-y` ให้เห็นรายละเอียดครบถ้วนทันทีโดยไม่ตกบรรทัด
+2. **ชื่อรายวิชาและชื่อผู้สอนดึงข้อความเกิน (`src/structureParser.ts`):**
+   - **สาเหตุ:** `extractHeaderMetadataFromDom()` เดิมใช้ `doc.body.textContent` ทำให้เซลล์ตาราง `<td>` ซ้าย-ขวา (เช่น `รายวิชา...` กับ `รหัสวิชา...` หรือ `ผู้สอน...` กับ `จำนวน 1.0 หน่วยกิต`) ไหลติดกันไม่มีช่องว่าง จน Regex Lookahead `(?=\s+รหัสวิชา|...)` และ `(?=\s+จำนวน|...)` ตัดไม่ขาด รวมถึงเสี่ยงหลุดไปจับ `"รายวิชา"` ใน `"คำอธิบายรายวิชา"` หรือ `"ผู้สอน"` ในประโยคกิจกรรมในตารางรายสัปดาห์
+   - **การแก้ไข:**
+     - เปลี่ยนมาใช้ `extractDocumentStructuredLines(doc.body, targetTable)` แยกทุก `<td>`, `<th>`, `<p>`, `<h1-h6>` เป็นคนละบรรทัดและตัดตารางแผนรายสัปดาห์ (`targetTable`) ออกจากการสแกนส่วนหัว
+     - เพิ่ม `cleanExtractedCourseName()` และ `cleanExtractedTeacherName()` ตัดส่วนท้ายทันทีเมื่อเจอคำกั้นเขต (เช่น `รหัสวิชา`, `ชั้น`, `ภาคเรียน`, `จำนวน`, `หน่วยกิต`, `ตำแหน่ง`, `กลุ่มสาระ`, `โรงเรียน` ฯลฯ แม้ไม่มีช่องว่างคั่น), กันหัวข้อ `คำอธิบายรายวิชา`/`โครงสร้างรายวิชา`/`จุดประสงค์รายวิชา`, กันประโยคกิจกรรมการสอน (`ผู้สอนอธิบาย...`), และรองรับกรณีวางแยกคอลัมน์ (`<td>รายวิชา</td><td>...</td>` / `<td>ผู้สอน</td><td>...</td>`) ด้วย `findAdjacentCellValue()`
+     - ปรับ Prompt และนำ `cleanExtractedCourseName()` / `cleanExtractedTeacherName()` ไปกรองซ้ำใน `parseWithAiFallback()` ด้วย
+
+## ผลการตรวจสอบ
+- Unit Test กรณีสกัด `ชื่อรายวิชา` และ `ชื่อผู้สอน` (9 เคสครอบคลุมเซลล์ติดกัน, หน่วยกิต, ตำแหน่ง, ประโยคกิจกรรม, จุดไข่ปลา): ผ่าน 100%
+- `npx.cmd tsc --noEmit` + `npm.cmd run build` (`tsc && vite build`): ผ่าน 100% (Exit Code 0)
+
+---
+
 # บันทึกการตรวจข้อผิดพลาด ความปลอดภัย อัปเดต `can.md` และ Push ขึ้น GitHub (ReviewIDE.md)
 **EduPlan AI Suite — Full Error & Security Hardening + `can.md` v4.1.0**
 - วันที่และเวลา: 2026-11-23 11:34 (UTC+7)

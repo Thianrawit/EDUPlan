@@ -1010,100 +1010,105 @@ class BatchStructureController {
     if (!modal) return;
 
     modal.innerHTML = `
-      <div class="modal-content max-w-3xl w-full mx-4 max-h-[90vh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl p-6">
-        <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
-          <div>
-            <span class="text-xs font-extrabold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
-              แผนการจัดการเรียนรู้ที่ ${plan.planNumber} (${escapeHtml(plan.weekLabel)})
-            </span>
-            <h3 class="text-lg font-extrabold text-slate-900 mt-1">
+      <div class="modal-content max-w-6xl w-[96vw] mx-2 sm:mx-4 max-h-[94vh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 sm:p-7">
+        <div class="flex items-start justify-between gap-4 pb-4 mb-4 border-b border-slate-100">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs sm:text-sm font-extrabold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-0.5 rounded-full whitespace-nowrap">
+                แผนการจัดการเรียนรู้ที่ ${plan.planNumber} (${escapeHtml(plan.weekLabel)})
+              </span>
+              <span class="text-xs font-semibold text-slate-500 whitespace-nowrap">
+                ${plan.hours} ชั่วโมง
+              </span>
+            </div>
+            <h3 class="text-lg sm:text-xl font-extrabold text-slate-900 mt-1.5">
               ดู / แก้ไขรายละเอียดข้อมูลตั้งต้นของแผน
             </h3>
           </div>
-          <button type="button" data-insp-close class="text-slate-400 hover:text-slate-700 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer">
+          <button type="button" data-insp-close class="text-slate-400 hover:text-slate-700 p-2 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer shrink-0" aria-label="ปิดหน้าต่าง">
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
-        <div class="flex-1 overflow-y-auto pr-1 space-y-4 text-xs sm:text-sm">
+        <div class="flex-1 overflow-y-auto pr-1.5 space-y-5 text-sm">
           <!-- 1. มาตรฐานการเรียนรู้ และ ตัวชี้วัด -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
             <div>
-              <label class="block text-xs font-bold text-slate-800 mb-1">1. มาตรฐานการเรียนรู้</label>
-              <textarea id="insp-standards" rows="3" class="form-textarea-clean w-full p-2.5 rounded-xl border border-slate-200 bg-white text-xs leading-relaxed">${escapeHtml(plan.standards)}</textarea>
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">1. มาตรฐานการเรียนรู้</label>
+              <textarea id="insp-standards" rows="4" class="form-textarea-clean insp-auto-grow w-full p-3 rounded-xl border border-slate-200 bg-white text-sm leading-relaxed resize-y">${escapeHtml(plan.standards)}</textarea>
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-800 mb-1">ตัวชี้วัด</label>
-              <textarea id="insp-indicators" rows="3" class="form-textarea-clean w-full p-2.5 rounded-xl border border-slate-200 bg-white text-xs leading-relaxed">${escapeHtml(plan.indicators)}</textarea>
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">ตัวชี้วัด</label>
+              <textarea id="insp-indicators" rows="4" class="form-textarea-clean insp-auto-grow w-full p-3 rounded-xl border border-slate-200 bg-white text-sm leading-relaxed resize-y">${escapeHtml(plan.indicators)}</textarea>
             </div>
           </div>
 
           <!-- 2. หน่วยการเรียนรู้, ชื่อเรื่อง, จำนวนชั่วโมง -->
-          <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+            <div class="md:col-span-4">
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">2. หน่วยการเรียนรู้</label>
+              <input type="text" id="insp-unit" value="${escapeHtml(plan.unit)}" class="form-input-clean w-full py-2.5 px-3.5 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div class="md:col-span-6">
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">ชื่อเรื่อง / ชื่อแผน</label>
+              <input type="text" id="insp-topic" value="${escapeHtml(plan.topic)}" class="form-input-clean w-full py-2.5 px-3.5 rounded-xl border border-slate-200 text-sm" />
+            </div>
             <div class="md:col-span-2">
-              <label class="block text-xs font-bold text-slate-800 mb-1">2. หน่วยการเรียนรู้</label>
-              <input type="text" id="insp-unit" value="${escapeHtml(plan.unit)}" class="form-input-clean w-full py-2 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm" />
-            </div>
-            <div class="md:col-span-3">
-              <label class="block text-xs font-bold text-slate-800 mb-1">ชื่อเรื่อง / ชื่อแผน</label>
-              <input type="text" id="insp-topic" value="${escapeHtml(plan.topic)}" class="form-input-clean w-full py-2 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm" />
-            </div>
-            <div class="md:col-span-1">
-              <label class="block text-xs font-bold text-slate-800 mb-1">จำนวนชั่วโมง</label>
-              <input type="number" id="insp-hours" min="1" max="40" value="${plan.hours}" class="form-input-clean w-full py-2 px-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-center" />
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">จำนวนชั่วโมง</label>
+              <input type="number" id="insp-hours" min="1" max="40" value="${plan.hours}" class="form-input-clean w-full py-2.5 px-3 rounded-xl border border-slate-200 text-sm font-bold text-center" />
             </div>
           </div>
 
           <!-- 3-5. จุดประสงค์ K, P, A -->
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-              <label class="block text-xs font-bold text-blue-800 mb-1">3. จุดประสงค์ด้านความรู้ (K)</label>
-              <textarea id="insp-k" rows="3" class="form-textarea-clean w-full p-2.5 rounded-xl border border-slate-200 text-xs leading-relaxed">${escapeHtml(plan.k_objective)}</textarea>
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="bg-blue-50/40 border border-blue-100 rounded-2xl p-3.5">
+              <label class="block text-xs sm:text-sm font-bold text-blue-800 mb-1.5 whitespace-nowrap">3. จุดประสงค์ด้านความรู้ (K)</label>
+              <textarea id="insp-k" rows="5" class="form-textarea-clean insp-auto-grow w-full p-3 rounded-xl border border-blue-200/80 bg-white text-sm leading-relaxed resize-y">${escapeHtml(plan.k_objective)}</textarea>
             </div>
-            <div>
-              <label class="block text-xs font-bold text-emerald-800 mb-1">4. ด้านทักษะกระบวนการ (P)</label>
-              <textarea id="insp-p" rows="3" class="form-textarea-clean w-full p-2.5 rounded-xl border border-slate-200 text-xs leading-relaxed">${escapeHtml(plan.p_objective)}</textarea>
+            <div class="bg-emerald-50/40 border border-emerald-100 rounded-2xl p-3.5">
+              <label class="block text-xs sm:text-sm font-bold text-emerald-800 mb-1.5 whitespace-nowrap">4. ด้านทักษะกระบวนการ (P)</label>
+              <textarea id="insp-p" rows="5" class="form-textarea-clean insp-auto-grow w-full p-3 rounded-xl border border-emerald-200/80 bg-white text-sm leading-relaxed resize-y">${escapeHtml(plan.p_objective)}</textarea>
             </div>
-            <div>
-              <label class="block text-xs font-bold text-purple-800 mb-1">5. ด้านคุณลักษณะอันพึงประสงค์ (A)</label>
-              <textarea id="insp-a" rows="3" class="form-textarea-clean w-full p-2.5 rounded-xl border border-slate-200 text-xs leading-relaxed">${escapeHtml(plan.a_objective)}</textarea>
+            <div class="bg-purple-50/40 border border-purple-100 rounded-2xl p-3.5">
+              <label class="block text-xs sm:text-sm font-bold text-purple-800 mb-1.5 whitespace-nowrap">5. ด้านคุณลักษณะอันพึงประสงค์ (A)</label>
+              <textarea id="insp-a" rows="5" class="form-textarea-clean insp-auto-grow w-full p-3 rounded-xl border border-purple-200/80 bg-white text-sm leading-relaxed resize-y">${escapeHtml(plan.a_objective)}</textarea>
             </div>
           </div>
 
           <!-- 6-7. หัวข้อ/สาระสำคัญ & วิธีจัดการเรียนรู้ -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div>
-              <label class="block text-xs font-bold text-slate-800 mb-1">6. หัวข้อ / สาระสำคัญ</label>
-              <textarea id="insp-concepts" rows="3" class="form-textarea-clean w-full p-2.5 rounded-xl border border-slate-200 text-xs leading-relaxed">${escapeHtml(plan.key_concepts)}</textarea>
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">6. หัวข้อ / สาระสำคัญ</label>
+              <textarea id="insp-concepts" rows="4" class="form-textarea-clean insp-auto-grow w-full p-3 rounded-xl border border-slate-200 bg-white text-sm leading-relaxed resize-y">${escapeHtml(plan.key_concepts)}</textarea>
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-800 mb-1">7. วิธีจัดการเรียนรู้</label>
-              <textarea id="insp-method" rows="3" class="form-textarea-clean w-full p-2.5 rounded-xl border border-slate-200 text-xs leading-relaxed">${escapeHtml(plan.teaching_method)}</textarea>
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">7. วิธีจัดการเรียนรู้</label>
+              <textarea id="insp-method" rows="4" class="form-textarea-clean insp-auto-grow w-full p-3 rounded-xl border border-slate-200 bg-white text-sm leading-relaxed resize-y">${escapeHtml(plan.teaching_method)}</textarea>
             </div>
           </div>
 
           <!-- 8-9. สื่อ/แหล่งเรียนรู้ & วิธีการวัดและประเมินผล -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div>
-              <label class="block text-xs font-bold text-slate-800 mb-1">8. สื่อ / แหล่งเรียนรู้</label>
-              <textarea id="insp-media" rows="2" class="form-textarea-clean w-full p-2.5 rounded-xl border border-slate-200 text-xs leading-relaxed">${escapeHtml(plan.media_resources)}</textarea>
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">8. สื่อ / แหล่งเรียนรู้</label>
+              <textarea id="insp-media" rows="3" class="form-textarea-clean insp-auto-grow w-full p-3 rounded-xl border border-slate-200 bg-white text-sm leading-relaxed resize-y">${escapeHtml(plan.media_resources)}</textarea>
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-800 mb-1">9. วิธีการวัดและประเมินผล</label>
-              <textarea id="insp-eval" rows="2" class="form-textarea-clean w-full p-2.5 rounded-xl border border-slate-200 text-xs leading-relaxed">${escapeHtml(plan.evaluation_method)}</textarea>
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">9. วิธีการวัดและประเมินผล</label>
+              <textarea id="insp-eval" rows="3" class="form-textarea-clean insp-auto-grow w-full p-3 rounded-xl border border-slate-200 bg-white text-sm leading-relaxed resize-y">${escapeHtml(plan.evaluation_method)}</textarea>
             </div>
           </div>
         </div>
 
         <div class="pt-4 mt-4 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5">
-          <button type="button" data-insp-close class="btn-secondary text-xs sm:text-sm py-2 px-4 rounded-xl font-bold cursor-pointer">
+          <button type="button" data-insp-close class="btn-secondary text-xs sm:text-sm py-2.5 px-4 rounded-xl font-bold cursor-pointer whitespace-nowrap">
             ยกเลิก
           </button>
-          <button type="button" id="insp-btn-save" class="px-4 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs sm:text-sm font-bold transition-colors cursor-pointer">
+          <button type="button" id="insp-btn-save" class="px-4 py-2.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap">
             บันทึกการแก้ไข
           </button>
-          <button type="button" id="insp-btn-save-and-gen" class="btn-primary text-xs sm:text-sm py-2 px-5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer shadow-sm">
-            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M14.615 1.595a.75.75 0 01.359.852L12.982 9.75h7.268a.75.75 0 01.548 1.262l-10.5 11.25a.75.75 0 01-1.272-.71l1.992-7.302H3.75a.75.75 0 01-.548-1.262l10.5-11.25a.75.75 0 01.913-.143z" clip-rule="evenodd" /></svg>
+          <button type="button" id="insp-btn-save-and-gen" class="btn-primary text-xs sm:text-sm py-2.5 px-5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap">
+            <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M14.615 1.595a.75.75 0 01.359.852L12.982 9.75h7.268a.75.75 0 01.548 1.262l-10.5 11.25a.75.75 0 01-1.272-.71l1.992-7.302H3.75a.75.75 0 01-.548-1.262l10.5-11.25a.75.75 0 01.913-.143z" clip-rule="evenodd" /></svg>
             <span>บันทึก & เจนแผนนี้ทันที</span>
           </button>
         </div>
@@ -1151,6 +1156,15 @@ class BatchStructureController {
 
     modal.style.display = 'flex';
     modal.classList.remove('hidden');
+
+    // ขยายความสูงของ Textarea อัตโนมัติให้เห็นเนื้อหาครบถ้วนโดยไม่ต้องเลื่อนช่องแคบๆ
+    requestAnimationFrame(() => {
+      modal.querySelectorAll<HTMLTextAreaElement>('textarea.insp-auto-grow').forEach(ta => {
+        ta.style.height = 'auto';
+        const targetHeight = Math.min(Math.max(ta.scrollHeight + 4, 88), 260);
+        ta.style.height = `${targetHeight}px`;
+      });
+    });
   }
 
   private closeInspectorModal(): void {

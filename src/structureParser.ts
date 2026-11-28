@@ -427,9 +427,109 @@ function buildStandardsAndIndicators(
 }
 
 /**
+ * ทำความสะอาดค่าชื่อรายวิชา ให้เหลือเฉพาะชื่อรายวิชาจริง (ตัดคำว่า รหัสวิชา, ชั้น, ภาคเรียน, จำนวน, ผู้สอน ฯลฯ ออก)
+ */
+export function cleanExtractedCourseName(raw: string): string {
+  let s = (raw || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  // ตัดส่วนท้ายทันทีเมื่อเจอหัวข้อถัดไป แม้จะไม่มีช่องว่างคั่น (กรณีเซลล์ตารางติดกัน)
+  s = s.replace(
+    /\s*(?:รหัสวิชา|รหัส\s*[ก-ฮA-Za-z]\s*\d|ระดับชั้น|ชั้น\s*(?:มัธยม|ประถม|อนุบาล|ม\.|ป\.|อ\.)|กลุ่มสาระ(?:การเรียนรู้)?|ภาคเรียน(?:ที่)?|ปีการศึกษา|จำนวน\s*\d|\d+(?:\.\d+)?\s*(?:หน่วยกิต|ชั่วโมง|ชม\.)|เวลาเรียน|หน่วยกิต|ครูผู้สอน|ผู้สอน|โรงเรียน|สถานศึกษา|คำอธิบายรายวิชา|โครงสร้างรายวิชา|มาตรฐานการเรียนรู้|ตัวชี้วัด)[\s\S]*$/i,
+    ''
+  );
+  // ตัดคำนำหน้าซ้ำ เช่น "รายวิชา", "ชื่อรายวิชา", ":"
+  s = s.replace(/^(?:ชื่อ)?รายวิชา\s*[:：\-]?\s*/i, '').replace(/^[:：\-–—\s]+|[:：\-–—\s]+$/g, '').trim();
+  if (!s || /^[\.…\-_]+$/.test(s)) return '';
+  // กันหลุดจับประโยคยาวในคำอธิบายรายวิชา
+  if (s.length > 120 || /^(?:ศึกษา|ฝึกทักษะ|เพื่อให้|นักเรียนสามารถ|ผู้เรียนสามารถ)/.test(s)) return '';
+  return s;
+}
+
+/**
+ * ทำความสะอาดชื่อผู้สอน ให้เหลือเฉพาะชื่อผู้สอนจริง (ตัดคำว่า จำนวน, หน่วยกิต, ตำแหน่ง, ภาคเรียน ฯลฯ ออก)
+ */
+export function cleanExtractedTeacherName(raw: string): string {
+  let s = (raw || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  // ตัดส่วนท้ายทันทีเมื่อเจอหัวข้อถัดไป แม้ไม่มีช่องว่างคั่น
+  s = s.replace(
+    /\s*(?:จำนวน\s*\d|จำนวน\s*ชั่วโมง|จำนวน\s*หน่วยกิต|\d+(?:\.\d+)?\s*(?:หน่วยกิต|ชั่วโมง|ชม\.)|หน่วยกิต|ชั่วโมง|เวลาเรียน|ตำแหน่ง|กลุ่มสาระ(?:การเรียนรู้)?|รายวิชา|รหัสวิชา|ภาคเรียน(?:ที่)?|ปีการศึกษา|ระดับชั้น|ชั้น\s*(?:มัธยม|ประถม|อนุบาล|ม\.|ป\.|อ\.)|โรงเรียน|สถานศึกษา|วันที่|ลงชื่อ|หน่วยที่|สัปดาห์ที่|ตาราง)[\s\S]*$/i,
+    ''
+  );
+  // ตัดคำนำหน้าซ้ำ เช่น "ผู้สอน", "ครูผู้สอน", "ชื่อผู้สอน", ":"
+  s = s.replace(/^(?:ชื่อ)?(?:ครู)?ผู้สอน\s*[:：\-]?\s*/i, '').replace(/^[:：\-–—\s]+|[:：\-–—\s]+$/g, '').trim();
+  if (!s || /^[\.…\-_]+$/.test(s)) return '';
+  // กันหลุดจับประโยคกิจกรรมการสอน เช่น "ผู้สอนอธิบาย..." / "ผู้สอนสาธิต..."
+  if (
+    s.length > 80 ||
+    /^(?:อธิบาย|สาธิต|นำเข้า|จัดกิจกรรม|ชี้แจง|ประเมิน|ตรวจสอบ|สรุป|ตั้งคำถาม|มอบหมาย|และผู้เรียน|ให้ผู้เรียน|ให้นักเรียน)/.test(s)
+  ) {
+    return '';
+  }
+  return s;
+}
+
+/**
+ * แยกบรรทัดข้อความจากส่วนหัวเอกสาร โดยแยกแต่ละเซลล์ตาราง (td/th) และแต่ละย่อหน้าออกจากกันเสมอ
+ * และสามารถตัดตารางแผนรายสัปดาห์ (excludeTable) ออกเพื่อไม่ให้ข้อความกิจกรรมปนเข้าส่วนหัว
+ */
+function extractDocumentStructuredLines(
+  root: Element | null | undefined,
+  excludeTable?: HTMLTableElement | null
+): string[] {
+  if (!root) return [];
+  const tempAttr = 'data-bs-exclude-table';
+  if (excludeTable) excludeTable.setAttribute(tempAttr, '1');
+  const clone = root.cloneNode(true) as HTMLElement;
+  if (excludeTable) excludeTable.removeAttribute(tempAttr);
+
+  clone.querySelectorAll(`[${tempAttr}="1"]`).forEach(el => el.remove());
+  clone.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+  clone.querySelectorAll('p, div, li, tr, td, th, h1, h2, h3, h4, h5, h6').forEach(block => {
+    block.append('\n');
+  });
+  return (clone.textContent || '')
+    .replace(/\u00A0/g, ' ')
+    .split(/\r?\n/)
+    .map(l => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+/**
+ * ดึงค่าที่อยู่ติดกับคำว่า label ในตารางกรณีวางแยกคอลัมน์ เช่น <td>รายวิชา</td><td>วิทยาการคำนวณ 2</td>
+ */
+function findAdjacentCellValue(
+  doc: Document,
+  labelPattern: RegExp,
+  excludeTable?: HTMLTableElement | null
+): string {
+  const tables = Array.from(doc.querySelectorAll('table')).filter(t => t !== excludeTable);
+  for (const tbl of tables) {
+    const rows = Array.from(tbl.querySelectorAll('tr'));
+    for (const tr of rows) {
+      const cells = Array.from(tr.querySelectorAll('th, td')).map(c =>
+        (c.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim()
+      );
+      for (let i = 0; i < cells.length - 1; i++) {
+        if (labelPattern.test(cells[i])) {
+          const nextVal = cells[i + 1];
+          if (nextVal && !/^[\.…\-_]+$/.test(nextVal)) {
+            return nextVal;
+          }
+        }
+      }
+    }
+  }
+  return '';
+}
+
+/**
  * ดึงข้อมูลส่วนหัวรายวิชาและรายการตัวชี้วัดจากย่อหน้า/ตารางส่วนต้นของเอกสาร
  */
-function extractHeaderMetadataFromDom(doc: Document): {
+function extractHeaderMetadataFromDom(
+  doc: Document,
+  excludeTable?: HTMLTableElement | null
+): {
   subjectGroup: string;
   courseCode: string;
   courseName: string;
@@ -441,8 +541,8 @@ function extractHeaderMetadataFromDom(doc: Document): {
   docIndicatorMap: Map<string, string>;
   docStandardsMap: Map<string, string>;
 } {
-  const fullText = (doc.body?.textContent || '').replace(/\u00A0/g, ' ');
-  const lines = extractCellLines(doc.body);
+  const structuredLines = extractDocumentStructuredLines(doc.body, excludeTable);
+  const normalizedText = structuredLines.join('\n');
 
   let subjectGroup = '';
   let courseCode = '';
@@ -456,7 +556,7 @@ function extractHeaderMetadataFromDom(doc: Document): {
   const docIndicatorMap = new Map<string, string>();
   const docStandardsMap = new Map<string, string>();
 
-  for (const line of lines) {
+  for (const line of structuredLines) {
     // ตรวจจับตัวชี้วัดฉบับเต็มในส่วนที่ 1 เช่น "ว 4.2 ม.2/1 ออกแบบอัลกอริทึม..."
     const indFullMatch = line.match(/^([ก-ฮ]{1,3}\s*\d+\.\d+\s*(?:ม\.|ป\.|อ\.)\s*\d+(?:\s*-\s*\d+)?\/\d+)\s*[:：\-]?\s*(.+)$/);
     if (indFullMatch && indFullMatch[2].trim().length > 4) {
@@ -474,54 +574,90 @@ function extractHeaderMetadataFromDom(doc: Document): {
     }
   }
 
-  // 1. กลุ่มสาระการเรียนรู้ และ รายวิชา
-  const sgCourseMatch = fullText.match(/กลุ่มสาระการเรียนรู้\s*([^\s\n]+(?:\s*และ\s*[^\s\n]+)?)\s+รายวิชา\s*([^\n\r]+?)(?=\s+รหัสวิชา|\s+ชั้น|$)/);
-  if (sgCourseMatch) {
-    subjectGroup = sgCourseMatch[1].trim();
-    courseName = sgCourseMatch[2].trim();
-  } else {
-    const sgMatch = fullText.match(/กลุ่มสาระการเรียนรู้\s*[:：]?\s*(ภาษาไทย|คณิตศาสตร์|วิทยาศาสตร์และเทคโนโลยี|วิทยาศาสตร์|สังคมศึกษา\s*ศาสนา\s*และวัฒนธรรม|สังคมศึกษาฯ?|สุขศึกษาและพลศึกษา|ศิลปะ|การงานอาชีพ|ภาษาต่างประเทศ(?:\s*\([^\)]+\))?|ปฐมวัย)/);
-    if (sgMatch) subjectGroup = sgMatch[1].trim();
-
-    const cnMatch = fullText.match(/รายวิชา\s*[:：]?\s*([^\n\r\t]+?)(?=\s+รหัสวิชา|\s+ชั้น|\s+กลุ่มสาระ|\s+จำนวน|$)/);
-    if (cnMatch) courseName = cnMatch[1].trim();
+  // 1. กลุ่มสาระการเรียนรู้
+  for (const line of structuredLines) {
+    const sgMatch = line.match(
+      /กลุ่มสาระการเรียนรู้\s*[:：]?\s*([^\n\r\t]+?)(?=\s*(?:รายวิชา|ชื่อรายวิชา|รหัสวิชา|ระดับชั้น|ชั้น\s*(?:มัธยม|ประถม|อนุบาล|ม\.|ป\.|อ\.)|ภาคเรียน|ปีการศึกษา|จำนวน|$))/
+    );
+    if (sgMatch && sgMatch[1].trim()) {
+      subjectGroup = sgMatch[1].trim();
+      break;
+    }
+  }
+  if (!subjectGroup) {
+    const sgKnown = normalizedText.match(
+      /กลุ่มสาระการเรียนรู้\s*[:：]?\s*(ภาษาไทย|คณิตศาสตร์|วิทยาศาสตร์และเทคโนโลยี|วิทยาศาสตร์|สังคมศึกษา\s*ศาสนา\s*และวัฒนธรรม|สังคมศึกษาฯ?|สุขศึกษาและพลศึกษา|ศิลปะ|การงานอาชีพ|ภาษาต่างประเทศ(?:\s*\([^\)]+\))?|ปฐมวัย)/
+    );
+    if (sgKnown) subjectGroup = sgKnown[1].trim();
   }
 
-  // 2. รหัสวิชา
-  const codeMatch = fullText.match(/รหัสวิชา\s*[:：]?\s*([ก-ฮA-Za-z]{1,4}\s*\d{4,6})/);
+  // 2. ชื่อรายวิชา — ดึงเฉพาะข้อความหลังคำว่า "รายวิชา" เท่านั้น (ไม่หลงจับ "คำอธิบายรายวิชา" / "โครงสร้างรายวิชา" / "จุดประสงค์รายวิชา")
+  for (const line of structuredLines) {
+    // ข้ามหัวข้อที่ไม่ใช่ฟิลด์ชื่อรายวิชา
+    if (/^(?:คำอธิบายรายวิชา|โครงสร้างรายวิชา|จุดประสงค์รายวิชา)$/.test(line)) continue;
+    // จับเฉพาะคำว่า "รายวิชา" ที่ไม่ได้ต่อท้ายคำว่า คำอธิบาย/โครงสร้าง/จุดประสงค์/ใน/ของ/ประจำ
+    const cnMatch = line.match(
+      /(?:^|[\s:：]|(?<!คำอธิบาย|โครงสร้าง|จุดประสงค์|ใน|ของ|ประจำ))(?:ชื่อ)?รายวิชา\s*[:：]?\s*(.+)$/
+    );
+    if (cnMatch) {
+      // ป้องกันกรณีคำก่อนหน้าเป็น คำอธิบายรายวิชา / โครงสร้างรายวิชา ที่ติดข้อความต่อท้าย
+      const beforeMatch = line.slice(0, cnMatch.index ?? 0);
+      if (/(?:คำอธิบาย|โครงสร้าง|จุดประสงค์)\s*$/.test(beforeMatch)) continue;
+
+      const cleaned = cleanExtractedCourseName(cnMatch[1]);
+      if (cleaned) {
+        courseName = cleaned;
+        break;
+      }
+    }
+  }
+  if (!courseName) {
+    const adjCourse = findAdjacentCellValue(doc, /^(?:ชื่อ)?รายวิชา\s*[:：]?$/, excludeTable);
+    if (adjCourse) courseName = cleanExtractedCourseName(adjCourse);
+  }
+
+  // 3. รหัสวิชา
+  const codeMatch = normalizedText.match(/รหัสวิชา\s*[:：]?\s*([ก-ฮA-Za-z]{1,4}\s*\d{4,6})/);
   if (codeMatch) {
     courseCode = codeMatch[1].replace(/\s+/g, '').trim();
   }
 
-  // 3. ระดับชั้น
-  const gradeMatch = fullText.match(/ชั้น\s*[:：]?\s*((?:มัธยมศึกษาปีที่|ประถมศึกษาปีที่|อนุบาลปีที่|อนุบาล|ม\.|ป\.|อ\.)\s*\d+(?:\/\d+)?)/);
+  // 4. ระดับชั้น
+  const gradeMatch = normalizedText.match(/ชั้น\s*[:：]?\s*((?:มัธยมศึกษาปีที่|ประถมศึกษาปีที่|อนุบาลปีที่|อนุบาล|ม\.|ป\.|อ\.)\s*\d+(?:\/\d+)?)/);
   if (gradeMatch) {
     grade = gradeMatch[1].trim();
   }
 
-  // 4. จำนวนชั่วโมงรวม
-  const hoursMatch = fullText.match(/จำนวน\s*(\d+)\s*ชั่วโมง/);
+  // 5. จำนวนชั่วโมงรวม
+  const hoursMatch = normalizedText.match(/จำนวน\s*(\d+)\s*ชั่วโมง/);
   if (hoursMatch) {
     totalHours = hoursMatch[1].trim();
   }
 
-  // 5. ภาคเรียน & ปีการศึกษา
-  const semMatch = fullText.match(/ภาคเรียนที่\s*[:：]?\s*(\d+|ตลอดปีการศึกษา)/);
+  // 6. ภาคเรียน & ปีการศึกษา
+  const semMatch = normalizedText.match(/ภาคเรียนที่\s*[:：]?\s*(\d+|ตลอดปีการศึกษา)/);
   if (semMatch) {
     semester = semMatch[1].trim();
   }
-  const yearMatch = fullText.match(/ปีการศึกษา\s*[:：]?\s*(\d{4})/);
+  const yearMatch = normalizedText.match(/ปีการศึกษา\s*[:：]?\s*(\d{4})/);
   if (yearMatch) {
     academicYear = yearMatch[1].trim();
   }
 
-  // 6. ชื่อผู้สอน
-  const teacherMatch = fullText.match(/(?:ผู้สอน|ครูผู้สอน)\s*[:：]?\s*([^\n\r\t]+?)(?=\s+จำนวน|\s+ตำแหน่ง|\s+กลุ่มสาระ|\s+ภาคเรียน|$)/);
-  if (teacherMatch) {
-    const candidate = teacherMatch[1].trim();
-    if (candidate && !/^\.+$|^…+$/.test(candidate)) {
-      teacherName = candidate;
+  // 7. ชื่อผู้สอน — ดึงเฉพาะข้อความหลังคำว่า "ผู้สอน" เท่านั้น (แยกตามบรรทัด/เซลล์และตัดคำต่อท้ายอย่าง จำนวน/หน่วยกิต/ตำแหน่ง ออกหมด)
+  for (const line of structuredLines) {
+    const teacherMatch = line.match(/(?:^|[\s:：])(?:ชื่อ)?(?:ครู)?ผู้สอน\s*[:：]?\s*(.+)$/);
+    if (teacherMatch) {
+      const cleaned = cleanExtractedTeacherName(teacherMatch[1]);
+      if (cleaned) {
+        teacherName = cleaned;
+        break;
+      }
     }
+  }
+  if (!teacherName) {
+    const adjTeacher = findAdjacentCellValue(doc, /^(?:ชื่อ)?(?:ครู)?ผู้สอน\s*[:：]?$/, excludeTable);
+    if (adjTeacher) teacherName = cleanExtractedTeacherName(adjTeacher);
   }
 
   return {
@@ -576,7 +712,7 @@ function tryParseStandardTemplateDom(
 
   if (!targetTable) return null;
 
-  const meta = extractHeaderMetadataFromDom(doc);
+  const meta = extractHeaderMetadataFromDom(doc, targetTable);
   const savedDefaults = getSavedHeaderDefaults();
 
   interface AccumulatorPlan {
@@ -840,12 +976,12 @@ async function parseWithAiFallback(
 {
   "subjectGroup": "กลุ่มสาระการเรียนรู้ (เช่น วิทยาศาสตร์และเทคโนโลยี)",
   "courseCode": "รหัสวิชา (เช่น ว22101)",
-  "courseName": "ชื่อรายวิชา",
+  "courseName": "ชื่อรายวิชาเท่านั้น (ดึงจากคำว่า รายวิชา เท่านั้น ห้ามติดรหัสวิชา กลุ่มสาระ ระดับชั้น หรือข้อความอื่น)",
   "grade": "ระดับชั้น (เช่น ป.4 หรือ ม.2)",
   "totalHours": "จำนวนชั่วโมงรวม (ตัวเลข)",
   "semester": "ภาคเรียน (เช่น 1 หรือ 2)",
   "academicYear": "ปีการศึกษา พ.ศ. (เช่น 2569)",
-  "teacherName": "ชื่อผู้สอน (ถ้ามีในไฟล์)",
+  "teacherName": "ชื่อผู้สอนเท่านั้น (ดึงจากคำว่า ผู้สอน เท่านั้น ห้ามติดจำนวนหน่วยกิต ตำแหน่ง หรือข้อความอื่น ถ้าไม่มีให้เว้นว่าง)",
   "plans": [
     {
       "planNumber": 1,
@@ -928,12 +1064,12 @@ ${compactText}`;
     fileName,
     subjectGroup: String(parsed.subjectGroup || 'วิทยาศาสตร์และเทคโนโลยี').trim(),
     courseCode: String(parsed.courseCode || '').trim(),
-    courseName: String(parsed.courseName || fileName.replace(/\.docx$/i, '')).trim(),
+    courseName: cleanExtractedCourseName(String(parsed.courseName || '')) || fileName.replace(/\.docx$/i, ''),
     grade: String(parsed.grade || 'ม.2').trim(),
     totalHours: String(parsed.totalHours || plans.reduce((s, p) => s + p.hours, 0)).trim(),
     semester: String(parsed.semester || savedDefaults.semester).trim(),
     academicYear: String(parsed.academicYear || savedDefaults.academicYear).trim(),
-    teacherName: String(parsed.teacherName || savedDefaults.teacherName).trim(),
+    teacherName: cleanExtractedTeacherName(String(parsed.teacherName || '')) || savedDefaults.teacherName,
     teacherPosition: savedDefaults.teacherPosition,
     schoolName: savedDefaults.schoolName,
     teachingDate: '………………………………',
