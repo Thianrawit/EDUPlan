@@ -3,7 +3,7 @@
 // ============================================================
 import { countStudents, deleteClassroom, listClassrooms, replaceStudents, saveClassroom } from '../db';
 import { readWorkbook, type WorkbookSheet } from '../excelService';
-import { getAuthState, signIn } from '../googleAuth';
+import { getAuthState, signInWithGoogle } from '../googleAuth';
 import {
   fetchSharedClassrooms,
   getSpreadsheetMeta,
@@ -12,7 +12,6 @@ import {
   loadSheetGrid,
   pickSpreadsheet,
   scheduleAppDataSync,
-  syncAppData,
   syncClassroomDriveProperties,
   syncSpreadsheetSyncMeta,
   upgradeToStandardSheet,
@@ -53,7 +52,7 @@ export async function renderHub(root: HTMLElement, ctx: AppContext): Promise<voi
   }
 
   // ค้นหาห้องเรียนที่ถูกแชร์มาให้เพิ่มเติมแบบไม่บล็อกการเรนเดอร์ครั้งแรก และเว้นช่วงไม่ยิงซ้ำถี่เกินไป
-  if (auth.signedIn && auth.tokenValid && !sharedFetchInFlight && Date.now() - lastSharedFetchAt > SHARED_FETCH_COOLDOWN_MS) {
+  if (auth.signedIn && !auth.needsReconnect && !sharedFetchInFlight && Date.now() - lastSharedFetchAt > SHARED_FETCH_COOLDOWN_MS) {
     sharedFetchInFlight = true;
     fetchSharedClassrooms()
       .then(async () => {
@@ -208,15 +207,8 @@ export async function renderHub(root: HTMLElement, ctx: AppContext): Promise<voi
     if (t.closest('[data-stop]')) return;
     if (t.closest('[data-hub-login], [data-hub-reconnect]')) {
       e.stopPropagation();
-      const force = !!t.closest('[data-hub-reconnect]');
       try {
-        const p = await signIn(force);
-        lastSharedFetchAt = Date.now();
-        toast(`เชื่อมต่อแล้ว: ${p.email}`, 'success');
-        const [changed, shared] = await Promise.all([syncAppData(), fetchSharedClassrooms().catch(() => [])]);
-        if (changed) toast(`ดึงข้อมูลห้องเรียนจาก Google Drive แล้ว (${changed} รายการ)`, 'info');
-        else if (shared.length) toast(`พบห้องเรียนที่ถูกเชิญ ${shared.length} ห้อง`, 'info');
-        ctx.refresh();
+        signInWithGoogle();
       } catch (err) {
         toast(errorMessage(err), 'error');
       }

@@ -1253,44 +1253,103 @@
         </div>
 
         <!-- Rubric Preview Section -->
-        <div id="rubric-preview-section" class="hidden mt-8 animate-fade-in">
-          <!-- Toolbar -->
-          <div class="bg-white rounded-xl border border-slate-200 p-4 mb-6 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 class="font-bold text-slate-900 text-base">ตัวอย่างเกณฑ์รูบริกสกอร์</h3>
-              <p class="text-xs text-slate-500">สามารถคลิกแก้ไขข้อความในตารางได้โดยตรงก่อนส่งออก</p>
+        <div id="rubric-preview-section" class="hidden mt-8 space-y-6 animate-fade-in">
+          <!-- Rubric AI Refine Bar (Top of Preview Zone) -->
+          <div id="rubric-refine-bar" class="bg-white rounded-[20px] border border-slate-200 p-5 shadow-xs space-y-3 no-print">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-[8.5px] bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="font-bold text-slate-900 text-sm sm:text-base">สั่ง AI ปรับแก้จากเกณฑ์ล่าสุด (AI Refine)</h3>
+                  <p class="text-xs text-slate-500">คงข้อความที่แก้ไขเองไว้และส่งเฉพาะ JSON ล่าสุดให้ AI ปรับเฉพาะจุดที่สั่ง</p>
+                </div>
+              </div>
+              <button
+                id="btn-rubric-undo"
+                type="button"
+                class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8.5px] border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                title="ย้อนกลับไปยังเกณฑ์ก่อนสั่ง AI ปรับแก้ (ไม่เสียโควต้า API)"
+              >
+                <svg class="w-3.5 h-3.5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3" />
+                </svg>
+                <span>ย้อนกลับก่อนแก้</span>
+              </button>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button id="btn-save-rubric-vault" type="button" class="btn-secondary text-xs sm:text-sm py-2 px-3.5 rounded-lg font-bold flex items-center gap-1.5 cursor-pointer border-blue-200 text-blue-700 hover:bg-blue-50">
-                <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" /></svg>
-                <span>จัดเก็บไฟล์</span>
-              </button>
-              <button id="btn-copy-rubric" class="btn-secondary text-xs sm:text-sm py-2 px-3.5 rounded-lg font-bold flex items-center gap-1.5 cursor-pointer">
-                <svg class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
-                <span>คัดลอกตาราง</span>
-              </button>
-              <button id="btn-export-rubric-docx" class="btn-primary text-xs sm:text-sm py-2 px-3.5 rounded-lg font-bold flex items-center gap-1.5 cursor-pointer">
-                <svg class="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.5V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
-                <span>ดาวน์โหลดรูบริก (.docx)</span>
+
+            <div class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end">
+              <textarea
+                id="rubric-refine-input"
+                rows="2"
+                class="flex-1 rounded-[8.5px] border border-slate-200 bg-[#F8FAFC] focus:bg-white focus:border-[#2563EB] focus:ring-2 focus:ring-blue-500/15 px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 leading-relaxed outline-none transition-all resize-y"
+                placeholder="สั่ง AI ปรับแก้จากเกณฑ์ล่าสุด เช่น เพิ่มประเด็น 'จิตสาธารณะ' ในตาราง A, เปลี่ยนตาราง K เป็นแบบประเมินใบงาน, เพิ่มตารางแบบประเมินชิ้นงานด้าน P, หรือปรับเกณฑ์ให้ละเอียดขึ้น..."
+              ></textarea>
+              <button
+                id="btn-rubric-refine"
+                type="button"
+                class="bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-[8.5px] shadow-xs transition-colors shrink-0 cursor-pointer inline-flex items-center justify-center gap-1.5 min-h-[42px]"
+              >
+                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" />
+                </svg>
+                <span id="btn-rubric-refine-label">สั่ง AI ปรับแก้</span>
               </button>
             </div>
           </div>
 
-          <!-- Virtual A4 Paper Card -->
-          <div class="a4-sheet bg-white rounded-2xl shadow-xl border border-slate-200 p-6 sm:p-10">
-            <!-- Header Title (Editable) -->
-            <h2 id="rubric-preview-title" contenteditable="true" class="text-xl sm:text-2xl font-bold text-center text-slate-900 mb-6 pb-2 border-b border-slate-200 focus:outline-none focus:bg-amber-50 rounded" style="font-family: 'TH SarabunPSK', sans-serif;">
-              เกณฑ์การประเมินการเรียนรู้ (Rubric Assessment)
-            </h2>
+          <!-- Summary & Main Action Toolbar -->
+          <div class="bg-white rounded-[20px] border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3 no-print">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="space-y-1.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span id="rubric-detection-badge" class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                    ดึงเครื่องมือวัดจากหัวข้อการวัดผลประเมินผลในแผน
+                  </span>
+                  <span id="rubric-count-badge" class="inline-flex items-center text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                    ทั้งหมด 3 แบบประเมิน: K, P, A
+                  </span>
+                </div>
+                <p class="text-xs text-slate-500">คลิกแก้ไขชื่อแบบประเมิน ประเด็น และคำอธิบายระดับคุณภาพบนกระดาษได้โดยตรงก่อนคัดลอกหรือดาวน์โหลด</p>
+              </div>
 
-            <!-- Rubric Table Container -->
-            <div id="rubric-table-wrapper" class="overflow-x-auto mb-8">
-              <!-- Rendered via renderRubricPreview() -->
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-save-rubric-vault" type="button" class="btn-secondary text-xs sm:text-sm py-2 px-3.5 rounded-[8.5px] font-bold flex items-center gap-1.5 cursor-pointer border-blue-200 text-blue-700 hover:bg-blue-50">
+                  <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" /></svg>
+                  <span>จัดเก็บไฟล์</span>
+                </button>
+                <button id="btn-copy-rubric" type="button" class="btn-secondary text-xs sm:text-sm py-2 px-3.5 rounded-[8.5px] font-bold flex items-center gap-1.5 cursor-pointer">
+                  <svg class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
+                  <span>คัดลอกครบทุกตาราง</span>
+                </button>
+                <button id="btn-export-rubric-docx" type="button" class="bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm py-2 px-4 rounded-[8.5px] font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors">
+                  <svg class="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.5V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
+                  <span>ดาวน์โหลดไฟล์ Word (.docx)</span>
+                </button>
+              </div>
             </div>
+          </div>
 
-            <!-- Scoring Guide Table -->
-            <div id="rubric-guide-wrapper" class="mt-6 pt-4 border-t border-slate-100">
-              <!-- Rendered via renderRubricPreview() -->
+          <!-- Multi-Instrument Virtual A4 Paper Cards -->
+          <div id="rubric-cards-container" class="space-y-6">
+            <!-- Rendered dynamically via renderRubricPreview() -->
+          </div>
+
+          <!-- Bottom Action Bar -->
+          <div class="bg-white rounded-[20px] border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3 no-print">
+            <span class="text-xs text-slate-500">ทุกเครื่องมือจะถูกรวมในไฟล์ Word (.docx) ฉบับเดียว โดยขึ้นหน้าใหม่แยก 1 หน้าต่อ 1 ตารางอัตโนมัติ</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-copy-rubric-bottom" type="button" class="btn-secondary text-xs sm:text-sm py-2 px-3.5 rounded-[8.5px] font-bold flex items-center gap-1.5 cursor-pointer">
+                <svg class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
+                <span>คัดลอกครบทุกตาราง</span>
+              </button>
+              <button id="btn-export-rubric-docx-bottom" type="button" class="bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm py-2 px-4 rounded-[8.5px] font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors">
+                <svg class="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.5V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
+                <span>ดาวน์โหลดไฟล์ Word (.docx)</span>
+              </button>
             </div>
           </div>
         </div>

@@ -2,7 +2,7 @@
 // EDUPLAN Classroom — Collaborator Management Modal (RBAC Option A)
 // เปิดได้เฉพาะเจ้าของห้อง (owner) สูงสุด 5 คนต่อห้องเรียน
 // ============================================================
-import { getAuthState, signIn } from '../googleAuth';
+import { getAuthState, signInWithGoogle } from '../googleAuth';
 import {
   addCollaborator,
   fetchRoomCollaborators,
@@ -255,21 +255,11 @@ export function openCollaboratorModal(
     const t = e.target as HTMLElement;
     const loginBtn = t.closest<HTMLButtonElement>('[data-login-now]');
     if (loginBtn) {
-      await withBusy(loginBtn, 'กำลังเข้าสู่ระบบ...', async () => {
-        try {
-          await signIn();
-          if (room.syncMode === 'google' && room.sheet?.spreadsheetId) {
-            loading = true;
-            render();
-            collabs = await fetchRoomCollaborators(room);
-            loading = false;
-            notifyParent();
-          }
-          render();
-        } catch (err) {
-          toast(errorMessage(err), 'error');
-        }
-      });
+      try {
+        signInWithGoogle();
+      } catch (err) {
+        toast(errorMessage(err), 'error');
+      }
       return;
     }
 

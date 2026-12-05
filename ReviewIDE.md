@@ -1,3 +1,152 @@
+# บันทึกการอัปเกรดระบบล็อกอิน EduPlan Class — OAuth 2.0 Authorization Code + AES-256-GCM Stateless Refresh (ReviewIDE.md)
+**EduPlan Class — ล็อกอินครั้งเดียวค้างถาวรผ่าน Cloudflare Worker (Zero-Popup Auto-Silent Refresh)**
+- วันที่และเวลา: 2026-12-05 21:58 (UTC+7)
+- อ้างอิงสเปค: `eduplan_ai_master_prompts.md`
+
+## 1. รายการไฟล์ที่แก้ไข (เฉพาะ `worker/` และ `src/classroom/` — ไม่แตะต้องระบบหลัก `EduPlan AI`)
+1. **`worker/worker.js`** *(+425/-0 บรรทัด — คงโค้ด Gemini AI Proxy Waterfall Matrix / Multi-Key Failover และ Admin KV `/api/admin/config`, `/api/admin/reset` เดิมไว้ครบ 100%)*
+   - กำหนด Whitelist ป้องกันการใช้งานข้ามโดเมน:
+     - `ALLOWED_ORIGINS`: `['https://thianrawit.github.io', 'http://localhost:5173', 'http://127.0.0.1:5173']`
+     - `ALLOWED_REDIRECT_URIS`: `['https://thianrawit.github.io/EDUPlan/classroom.html', 'http://localhost:5173/classroom.html', 'http://127.0.0.1:5173/classroom.html']`
+   - เพิ่ม Web Crypto API Helpers (`AES-256-GCM`): สร้าง 256-bit AES Key จาก `SHA-256(env.AUTH_ENC_SECRET)`, สุ่ม 12-byte IV ใหม่ทุกครั้ง (`crypto.getRandomValues`), และส่งออกเป็น Base64Url รูปแบบ `iv.ciphertext` (`encryptRefreshToken` / `decryptRefreshToken`)
+   - รองรับ CORS (`POST, OPTIONS`, `Content-Type`, `Vary: Origin`, `Cache-Control: no-store`) เฉพาะ Origin ใน Whitelist สำหรับ `/api/auth/google/*`
+   - เพิ่ม 3 Endpoints แบบ Stateless:
+     - `POST /api/auth/google/exchange`: ตรวจ `Origin`, `redirect_uri` (พร้อมตรวจ `redirectOrigin === requestOrigin`), และ env secrets ครบ 3 ตัว -> แลก Authorization Code กับ `https://oauth2.googleapis.com/token` -> ดึงโปรไฟล์จาก `https://www.googleapis.com/oauth2/v3/userinfo` -> เข้ารหัส `refresh_token` ด้วย AES-256-GCM -> คืน `{ access_token, expires_in, encrypted_refresh_token, scope, user: { name, email, picture } }`
+     - `POST /api/auth/google/refresh`: ตรวจ `Origin` -> ถอดรหัส `encrypted_refresh_token` (ถอดไม่ได้ส่ง `401 REFRESH_REVOKED`) -> ต่ออายุที่ `https://oauth2.googleapis.com/token` -> หาก Google ตอบ `invalid_grant` ส่ง `401 { error: 'REFRESH_REVOKED' }` -> คืน `{ access_token, expires_in }` (และเข้ารหัส `encrypted_refresh_token` ใหม่หาก Google หมุนคีย์)
+     - `POST /api/auth/google/revoke`: ตรวจ `Origin` -> ถอดรหัส `encrypted_refresh_token` (หรือ fallback `access_token`) -> ยิง `POST https://oauth2.googleapis.com/revoke?token=...` -> คืน `{ ok: true }`
+2. **`src/classroom/googleAuth.ts`**
+   - ย้ายจาก GIS `initTokenClient` มาใช้ **OAuth 2.0 Authorization Code Flow** ผ่าน `getWorkerEndpoint()` / `WORKER_ENDPOINT` จาก `src/config.ts` โดยคง 5 Public-Safe Scopes เดิม (`openid`, `email`, `profile`, `drive.file`, `drive.appdata`) และไม่เก็บ `GOOGLE_CLIENT_SECRET` หรือ plaintext `refresh_token` ฝั่ง Frontend
+   - `signInWithGoogle()` (คง Alias `signIn`): สุ่ม CSRF `state` เก็บใน `sessionStorage` (พร้อมบันทึก hash หน้าปัจจุบันไว้คืนหลังล็อกอิน), ตั้ง `redirect_uri = window.location.origin + window.location.pathname`, และ Redirect ไปยัง `https://accounts.google.com/o/oauth2/v2/auth` (`response_type=code`, `access_type=offline`, `prompt=consent`, `include_granted_scopes=true`)
+   - `handleOAuthCallbackIfPresent()`: อ่าน `?code=&state=`, ล้าง URL Query ทันทีด้วย `window.history.replaceState(...)`, ตรวจ CSRF `state`, ยิง `POST /api/auth/google/exchange`, ตรวจสิทธิ์ `drive.file` + `drive.appdata`, และบันทึก `access_token`, `expires_at` (`Date.now() + (expires_in - 120) * 1000`), `encrypted_refresh_token`, และ `user` ลง `localStorage`
+   - `getValidAccessToken()` / `ensureValidToken()` (คง Alias `ensureToken` และ `forceRefreshToken`): คืน `access_token` ทันทีถ้ายังไม่หมดอายุ (ซิงก์ข้ามแท็บจาก `localStorage` ด้วย), หากหมดอายุให้ต่ออายุเงียบผ่าน `POST /api/auth/google/refresh` ภายใต้ **Promise Lock** ป้องกันการยิงซ้ำพร้อมกัน, หากได้ `401 REFRESH_REVOKED` ให้ล้าง Session ใน `localStorage` และแจ้งผ่าน `onAuthExpired` ว่า `"เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่"`
+   - `signOut()`: ล้างคีย์ใน `localStorage`/`sessionStorage` และอัปเดต UI ทันที พร้อมส่ง `POST /api/auth/google/revoke` แบบ Fire-and-forget (`keepalive: true`)
+3. **`src/classroom/main.ts`**
+   - เรียก `await handleOAuthCallbackIfPresent()` ก่อน `initAuth()` และก่อนเรนเดอร์ UI (แสดงหน้ากำลังยืนยันตัวตนขณะแลก Code)
+   - ผูก `onAuthExpired` เข้ากับ `toast(..., 'warn', 6000)`
+   - ปรับเงื่อนไข Startup Sync และ Auto-Pull ห้องเรียนให้เช็ก `auth.signedIn && !auth.needsReconnect` เพื่อให้เมื่อเปิดแอปข้ามวัน ระบบต่ออายุ Token เบื้องหลังอัตโนมัติทันทีโดยไม่ต้องกดล็อกอินใหม่
+4. **`src/classroom/googleSheets.ts`**, **`src/classroom/realtimeSync.ts`**, **`src/classroom/components/TopBar.ts`**, **`src/classroom/components/ClassroomHub.ts`**, **`src/classroom/components/CollaboratorModal.ts`**
+   - เปลี่ยนจุดเรียก Token ทั้งหมด (รวมถึง `pickSpreadsheet()` ของ Google Picker) ให้รับ `accessToken` ผ่าน `getValidAccessToken()` โดยไม่พึ่ง GIS `initTokenClient`
+   - ปรับปุ่มล็อกอินและเชื่อมต่อใหม่ทั้งหมดให้เรียก `signInWithGoogle()` แบบ Redirect และปรับ Real-time Polling / Shared Rooms ให้ใช้ `!auth.needsReconnect` เพื่อให้ทำงานต่อเนื่องข้ามชั่วโมงได้ไร้รอยต่อ
+
+## 2. ผลการตรวจสอบ (Verification)
+- **TypeScript Check:** `npx.cmd tsc --noEmit` — ผ่าน 100% (Exit Code 0, 0 errors)
+- **Production Build:** `npm.cmd run build` (`tsc && vite build`) — ผ่าน 100% (431 modules transformed, Exit Code 0)
+- **Worker Syntax & Automated Security/Crypto Tests (12 กรณี):** `node --check worker/worker.js` และสคริปต์ทดสอบ `test_worker_oauth.mjs` ผ่านครบ 12/12 (CORS OPTIONS, บล็อก Origin แปลกปลอม 403, บล็อก `redirect_uri` แปลกปลอมและข้าม Origin 403, ตรวจ Missing Secrets 500, AES-256-GCM Format `iv.ciphertext` + Unique 12-byte IV + ไม่หลุด Plaintext, Refresh ปกติ, Refresh Rotation, ปฏิเสธ Ciphertext ที่ถูกดัดแปลง 401, แปลง `invalid_grant` เป็น `401 REFRESH_REVOKED`, Revoke ถอดรหัสและยิง Google Revoke, และยืนยัน `/api/admin/config` ยังทำงานปกติ)
+- **Strict Scope Check:** ไม่มีการแก้ไขไฟล์ระบบหลัก `EduPlan AI` (`index.html`, `src/main.ts`, `src/gemini.ts`, `src/exporter.ts`, `src/config.ts`, `public/data/curriculum.json`) และไม่เหลือการโหลด `accounts.google.com/gsi/client` หรือ `initTokenClient` ใน `src/classroom/`
+
+## 3. ขั้นตอนการตั้งค่าและ Deploy Cloudflare Worker
+### ขั้นที่ 1: ตั้งค่า Google Cloud Console (OAuth 2.0 Client ID — Web application)
+ไปที่ **APIs & Services -> Credentials -> เลือก OAuth 2.0 Client ID ของแอป** แล้วเพิ่ม **Authorized redirect URIs** ให้ครบทั้ง 3 ค่า:
+- `https://thianrawit.github.io/EDUPlan/classroom.html`
+- `http://localhost:5173/classroom.html`
+- `http://127.0.0.1:5173/classroom.html`
+
+*(คัดลอก **Client ID** และ **Client Secret** เตรียมไว้สำหรับขั้นถัดไป)*
+
+### ขั้นที่ 2: ใส่ Secrets ทั้ง 3 ตัวลง Cloudflare Worker (`eduplan-proxy`)
+เปิด Terminal ในโฟลเดอร์ `worker/` แล้วรันทีละคำสั่ง (หรือใส่ผ่าน Cloudflare Dashboard -> Workers & Pages -> `eduplan-proxy` -> Settings -> Variables and Secrets):
+```powershell
+cd d:\Program\Eduplan\worker
+
+# 1. Google OAuth Client ID (ตัวเดียวกับ VITE_GOOGLE_CLIENT_ID)
+npx.cmd wrangler secret put GOOGLE_CLIENT_ID
+
+# 2. Google OAuth Client Secret (จาก Google Cloud Console)
+npx.cmd wrangler secret put GOOGLE_CLIENT_SECRET
+
+# 3. คีย์ลับสำหรับเข้ารหัส AES-256-GCM (สร้างค่าสุ่มยาว >= 32 ตัวอักษร เช่นจาก: node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")
+npx.cmd wrangler secret put AUTH_ENC_SECRET
+```
+
+### ขั้นที่ 3: Deploy Cloudflare Worker
+```powershell
+cd d:\Program\Eduplan\worker
+npx.cmd wrangler deploy
+```
+
+### ขั้นที่ 4: ทดสอบการใช้งานจริง
+1. เปิด `classroom.html` (Local `http://localhost:5173/classroom.html` หรือ Production `https://thianrawit.github.io/EDUPlan/classroom.html`)
+2. กด **เข้าสู่ระบบด้วย Google** -> ยินยอมสิทธิ์ทั้งหมด -> ระบบจะเด้งกลับมาที่ `classroom.html`, ล้าง `?code=&state=` ออกจาก URL อัตโนมัติ และบันทึก `eduplan_classroom_encrypted_refresh_token` ใน `localStorage`
+3. ทดสอบ Silent Refresh: ลบเฉพาะคีย์ `eduplan_classroom_access_token` ใน DevTools Application -> Local Storage แล้วกดปุ่ม **ซิงก์ข้อมูล** หรือรีโหลดหน้า -> ระบบจะยิง `POST /api/auth/google/refresh` เบื้องหลังและซิงก์ต่อได้ทันทีโดยไม่มี Popup ถามล็อกอินใหม่
+
+---
+
+# บันทึกการปรับปรุงระบบ Rubric — ยุบรวมตารางเครื่องมือวัดเดียวกัน & สกัดประเด็นเดี่ยว (ReviewIDE.md)
+**EduPlan AI — Instrument Grouping (`domains[]`), Single-Aspect Prompts & Client-Side Merge Guard**
+- วันที่และเวลา: 2026-11-29 00:16 (UTC+7)
+- อ้างอิงสเปค: `eduplan_ai_master_prompts.md`
+
+## 1. รายการไฟล์ที่แก้ไข (เฉพาะจุดที่เกี่ยวข้อง — ไม่แตะระบบเดิม)
+1. **`src/types.ts`**
+   - ปรับ `RubricInstrumentTable` ให้ใช้ `domains: RubricDomain[]` เป็นหลัก (เช่น `['K', 'P']` หรือ `['A']`) และคง `domain?: RubricDomain` แบบ Optional เพื่อ Backward Compatibility กับไฟล์เดิมในคลังเอกสาร
+   - เพิ่ม Helper กลาง `getRubricDomains(table)` (คืน `table.domains` หรือ fallback เป็น `[table.domain]` เรียง `K -> P -> A`) และ `formatRubricDomainsLabel(domains)` (เช่น `"ด้านความรู้ (K) และด้านทักษะและกระบวนการ (P)"`)
+2. **`src/templates.ts`**
+   - **อัปเกรด Prompt ทั้งรอบสร้างใหม่ (`buildMultiRubricSystemInstruction` / `buildMultiRubricPrompt`) และรอบสั่งแก้ (`buildRubricRefineSystemInstruction` / `buildRubricRefinePrompt`):**
+     - **กฎข้อ A (Group by Instrument, NOT by Domain):** บังคับตรวจคู่จุดประสงค์กับเครื่องมือวัดก่อน หากหลายด้านใช้เครื่องมือเดียวกันต้องยุบรวมเป็น 1 ตารางเดียว (`domains: ["K", "P"]`) ห้ามเติมวงเล็บ `(ด้านความรู้)` / `(ด้านทักษะกระบวนการ)` แยกตาราง
+     - **กฎข้อ B (Single-Aspect Criteria):** ห้ามลอกประโยคจุดประสงค์ทั้งประโยค ห้ามรวบหลายประเด็นด้วย `"และ"` ให้สกัดเป็นคำนาม/วลีสั้นกระชับ 1–5 คำ แยก 1 แถวต่อ 1 ประเด็นย่อย พร้อมใส่ **Few-Shot Examples ครบทั้ง 2 ตัวอย่าง** ลงใน Prompt โดยตรง
+   - **ฟังก์ชันตัวกรองยุบรวมอัตโนมัติฝั่ง Client (`normalizeAndMergeRubrics`):**
+     - `cleanInstrumentDisplayName(name)`: ล้างวงเล็บระบุโดเมนท้ายชื่อ เช่น `(ด้านความรู้)`, `(ด้านทักษะกระบวนการ)`, `(K)`, `(P)` ออกให้เหลือชื่อเครื่องมือจริง
+     - `getNormalizedInstrumentKey(name)`: ล้างวงเล็บโดเมน + ลบคำนำหน้าทั่วไปเฉพาะตอนสร้าง Key (`เกณฑ์การประเมิน`, `แบบสังเกตพฤติกรรม`, `แบบประเมิน`, `แบบตรวจ`, `แบบสังเกต`) + ลบช่องว่างและแปลงเป็นตัวพิมพ์เล็ก เพื่อให้ `"แบบทดสอบท้ายบท"` กับ `"แบบประเมินแบบทดสอบท้ายบท (ด้านความรู้)"` และ `"แบบประเมินแบบทดสอบท้ายบท (ด้านทักษะกระบวนการ)"` จับคู่รวมกันได้แม่นยำ
+     - `normalizeAndMergeRubrics(data)`: ทำงานอัตโนมัติทันทีหลัง Parse JSON ทั้งรอบสร้างครั้งแรกและรอบ AI Refine — Normalize `domains[]`, ยุบรวมตารางที่ Key ตรงกันเข้าด้วยกัน, รวม `domains` แบบไม่ซ้ำเรียง `K -> P -> A`, อัปเดต `domainLabel`, คัดกรองไม่ให้มี `aspect` ซ้ำกัน, คงชื่อเครื่องมือที่สะอาด (คง `แบบประเมิน...` หากตารางใดมี), และเรียงลำดับตารางตามโดเมนแรก `K -> P -> A`
+     - อัปเดต `generateStandardMultiRubric` ให้ใช้ `domains[]` และประเด็นย่อยแยกเดี่ยว (ไม่รวบด้วย `"และ"`)
+3. **`src/main.ts` & `src/vault/vaultViewer.ts`**
+   - อัปเดตหัวการ์ดพรีวิวทั้งในหน้าสร้างรูบริกและใน Vault Viewer ให้วนลูป `getRubricDomains(table)` แสดง Badge ครบทุกด้านบนการ์ดเดียวกัน (เช่น `K • ด้านความรู้` คู่กับ `P • ด้านทักษะและกระบวนการ`)
+   - อัปเดตแถบสรุปด้านบนแสดงจำนวนแบบประเมินจริงหลังยุบรวม เช่น `ทั้งหมด 2 แบบประเมิน (ครอบคลุม K, P, A)`
+   - รองรับเปิดดูไฟล์เก่าในคลังเอกสาร (ทั้ง `RubricData` รุ่นเก่า และ `MultiRubricData` เดิมที่มีเฉพาะ `domain` เดี่ยว) โดยไม่เกิด Error
+4. **`src/rubricExporter.ts`**
+   - คงรูปแบบ Word `.docx` มาตรฐาน (`THAI_FONT`, `THAI_LANG`, `cleanThaiText()` ไร้ `complexScriptFont`, ล็อกกว้าง `9,000 DXA`, ตารางเกณฑ์การให้คะแนนไร้ขอบ) และ `pageBreakBefore: index > 0` ให้ **1 เครื่องมือการวัด = 1 หน้า A4** (เช่น K+P รวมเป็นแบบทดสอบท้ายบท + A เป็นแบบสังเกตพฤติกรรม = 2 หน้าพอดี ไม่มีหน้าซ้ำหรือหน้าว่างท้ายไฟล์)
+
+## 2. ผลการตรวจสอบ (Verification)
+- **TypeScript & Production Build:** `npx.cmd tsc --noEmit` + `npm.cmd run build` (`tsc && vite build`) ผ่าน 100% (Exit Code 0, 431 modules transformed)
+- **Real-Code Automated Unit Tests (`verify_rubric_merge.mjs` + `verify_multi_rubric.mjs` + `verify_vault.mjs`):**
+  - ทดสอบกรณี K และ P ใช้ `"แบบทดสอบท้ายบท"` เหมือนกัน (พร้อมวงเล็บ `(ด้านความรู้)` / `(ด้านทักษะกระบวนการ)` และมี `aspect` ซ้ำ): ยุบรวมเหลือ 2 ตาราง (`domains: ['K', 'P']` + `domains: ['A']`), ชื่อตารางสะอาด (`แบบประเมินแบบทดสอบท้ายบท`), `aspect` ไม่ซ้ำ, เรียงลำดับ `K -> P -> A` ถูกต้อง 100%
+  - ทดสอบ Backward Compatibility กับไฟล์เก่าที่มีเฉพาะ `domain: 'P'` (ไม่มี `domains[]`): ผ่าน 100%
+  - ตรวจสอบ `public/data/curriculum.json` และระบบอื่น (`src/exporter.ts`, `src/longTermExporter.ts`, `src/batch*`, `src/classroom/*`) ไม่ถูกแก้ไขเสียหาย
+
+---
+
+# บันทึกการอัปเกรดระบบสร้างเกณฑ์รูบริก — Multi-Instrument Rubric Generator + AI Refine Bar (ReviewIDE.md)
+**EduPlan AI — Multi-Instrument Analytical Rubrics (`MultiRubricData`) & Single-Call AI Refine**
+- วันที่และเวลา: 2026-11-28 23:45 (UTC+7)
+- อ้างอิงสเปค: `eduplan_ai_master_prompts.md`
+
+## 1. รายการไฟล์ที่แก้ไข (เฉพาะจุดที่เกี่ยวข้อง — ไม่กระทบระบบเดิม)
+1. **`src/types.ts`**
+   - เพิ่ม Schema `MultiRubricData` ครบตามสเปค (`RubricDomain`, `RubricLevelCount`, `RubricCriterionRow`, `RubricInstrumentTable`, `RubricScoringGuideItem`, `MultiRubricData`, `AnyRubricPayload`, `RubricExtractionResult`, และ Type Guard `isMultiRubricData()`) โดยยังคง `RubricData` / `RubricCriterion` เดิมไว้เพื่อความเข้ากันได้กับไฟล์เก่าใน Vault 100%
+2. **`src/templates.ts`**
+   - **Smart Section 9 Extractor 2 ชั้น (`extractRubricContextFromDocxHtml`):**
+     - แปลง HTML จาก `mammoth.convertToHtml` (ตัด `<img>`/`base64` ออกทั้งหมด) ผ่าน `DOMParser`
+     - **ชั้นที่ 1 (`section_9`):** ตรวจจับหัวข้อ `9. การวัดผลประเมินผล` / `การวัดและประเมินผล` และแปลงตารางวัดผลเป็น Markdown Table พร้อมแนบบริบทสั้น (ชื่อเรื่อง, ระดับชั้น, จุดประสงค์ K-P-A, สรุปกิจกรรม) เมื่อตรวจพบเครื่องมือวัดครบทั้ง 3 ด้าน (K, P, A)
+     - **ชั้นที่ 2 (`full_plan_fallback`):** หากไม่พบหัวข้อการวัดผลหรือพบไม่ครบ 3 ด้าน จะสกัดแผนทั้งฉบับแบบกระชับส่งให้ AI สังเคราะห์เครื่องมือวัดจนครบ K, P, A
+   - **Single-Call Prompts & Strict JSON Parser:**
+     - `buildMultiRubricSystemInstruction()` / `buildMultiRubricPrompt()` — บังคับแตก 1 ตารางต่อ 1 เครื่องมือวัด (รองรับหลายเครื่องมือในด้านเดียวกัน), เรียง `K -> P -> A` ครบ 3 ด้าน, 2–4 ประเด็นย่อยต่อเครื่องมือ, จำนวน `descriptors` เท่ากับ `levelCount` (3/4/5) เป๊ะ
+     - `buildRubricRefineSystemInstruction()` / `buildRubricRefinePrompt()` — ส่งเฉพาะ `currentRubricData` JSON ล่าสุด + คำสั่งผู้ใช้ (ไม่ส่งแผนทั้งไฟล์ซ้ำ) พร้อมกฎ Strict Preservation คงข้อความส่วนอื่น 100%
+     - `parseMultiRubricResponse()` (ล้าง Markdown Backticks, ป้องกัน `null`/`undefined`, ล็อกความยาว `descriptors`, Stable Sort `K -> P -> A`, รองรับ `allowScaleChange` ตอนสั่งเปลี่ยนระดับคะแนนในโหมด Refine) และ `generateStandardMultiRubric()` (Fallback 3 เครื่องมือ K-P-A)
+3. **`src/rubricExporter.ts`**
+   - ใช้ `THAI_FONT`, `THAI_LANG` และ `cleanThaiText()` (`normalize('NFC')` + ลบ `[\u200B-\u200D\uFEFF]`) จาก `src/longTermExporter.ts` โดย **ไม่ใช้ `complexScriptFont`**
+   - **โครงสร้างการแยกหน้าในไฟล์ Word ฉบับเดียว (`exportMultiRubricToDocx`):**
+     - หน้ากระดาษ A4 (`11906 × 16838 DXA`) ขอบ 1 นิ้ว (`1440 DXA`), `TH SarabunPSK` 16pt (`size: 32`)
+     - แต่ละเครื่องมือมีหัวตารางจัดกึ่งกลาง 2 บรรทัด (`เกณฑ์การประเมินการเรียนรู้` + `{instrumentName}`), ตาราง `TableLayoutType.FIXED` กว้าง `9,000 DXA` เส้นขอบ `0.5pt` หัวตารางแรเงา `#F8FAFC` และ Cell Margins `top/bottom: 100, left/right: 140 DXA`, ต่อท้ายด้วย `เกณฑ์การให้คะแนน` (เยื้องซ้าย `500 DXA`) และตารางไร้ขอบ 3 คอลัมน์ (`{score} คะแนน` | `หมายถึง` | **`{label}`**) เยื้องซ้าย `800 DXA`
+     - **Page Break Per Table:** กำหนด `pageBreakBefore: index > 0` บน Paragraph แรกของเครื่องมือลำดับที่ 2 เป็นต้นไป และ **ไม่ใส่ PageBreak ท้ายตารางสุดท้าย** (ไม่มีหน้าว่างเกิน)
+   - **Rich-Text Clipboard:** `copySingleRubricTableToClipboard(rubric, data)` และ `copyAllRubricTablesToClipboard(data)` (คั่นด้วย `<div style="page-break-before: always;">`)
+   - คง Dispatcher `exportRubricToDocx(data: AnyRubricPayload)` และ `copyRubricToClipboard(data: AnyRubricPayload)` รองรับทั้ง `MultiRubricData` ใหม่และ `RubricData` เก่าใน Vault อัตโนมัติ
+4. **`index.html` & `src/main.ts`**
+   - เปลี่ยนการอ่าน `.docx` จาก `mammoth.extractRawText()` เป็น `mammoth.convertToHtml({ arrayBuffer }, { convertImage: ... })` (ตัดรูป/base64 ออก, คงเกณฑ์เช็คความยาว `< 100` ตัวอักษร)
+   - **จุดเชื่อมต่อ API (`fast` mode — 1 Request ต่อครั้ง):**
+     - สร้างรูบริกครั้งแรก: `callGemini(buildMultiRubricPrompt(...), buildMultiRubricSystemInstruction(), 8192, 'fast')`
+     - ปรับแก้รูบริก (AI Refine Bar): `callGemini(buildRubricRefinePrompt(currentData, instruction), buildRubricRefineSystemInstruction(), 8192, 'fast')`
+   - **หน้าพรีวิวแยกการ์ดกระดาษ A4 (`#rubric-cards-container`):** แสดง Badge ที่มาการวิเคราะห์ (`section_9` vs `full_plan_fallback`), สรุปจำนวนแบบประเมิน, การ์ด A4 แยกตามเครื่องมือ (ป้าย K/P/A + `หน้า X/Y` + ปุ่ม `คัดลอกตารางนี้` + แก้ไขสด `contenteditable` ทั้งชื่อเครื่องมือ ประเด็น และ descriptors), และแถบปุ่มหลักทั้งบน/ล่าง
+   - **Rubric AI Refine Bar (`#rubric-refine-bar`):** Sync DOM -> State ก่อนยิง, เก็บ Undo Snapshot (Deep Clone) ลง `previousRubricData`, แสดงสถานะโหลด + นับวินาทีพร้อมกันกดซ้ำ, และปุ่ม **`ย้อนกลับก่อนแก้`** (`#btn-rubric-undo`) กู้คืนได้ 1 ขั้นทันทีโดยไม่ยิง API
+5. **`src/vault/vaultViewer.ts` & `src/vault/contextMenu.ts`**
+   - อัปเกรด Vault Viewer และคำสั่งดาวน์โหลด Word ให้รองรับทั้ง `MultiRubricData` ใหม่ (พรีวิวหลายหน้าแยกเครื่องมือ + แก้ไขสด + คัดลอกรายตาราง/ทั้งหมด + บันทึกทับ + โหลด `.docx` แยกหน้า) และ `RubricData` รุ่นเดิมที่เคยบันทึกไว้ใน `eduplan_vault_db` โดยไม่แครช
+
+## 2. ผลการตรวจสอบ (Verification)
+- **TypeScript & Production Build:** `npx.cmd tsc --noEmit` + `npm.cmd run build` (`tsc && vite build`) ผ่าน 100% (Exit Code 0, 0 TS/Vite errors, 431 modules transformed)
+- **Isolation Check (`git status`):** ไม่มีการแก้ไข `public/data/curriculum.json`, `src/exporter.ts`, `src/longTermExporter.ts`, `src/batch*`, `src/classroom/*`, หรือ `worker/*`
+- **Automated Spec & Safety Check:** ผ่านทั้ง `verify_multi_rubric.mjs` (0 `complexScriptFont`, ครบ Schema/Exports/DOM IDs/`convertToHtml`/`fast` mode) และ `verify_vault.mjs`
+
+---
+
 # บันทึกการแก้ไขหน้าสร้างแผนจากโครงสร้างรายวิชา — Inspector Modal & Parser Header Extraction (ReviewIDE.md)
 **EduPlan AI — Batch Course Structure UI & Metadata Parser Fix**
 - วันที่และเวลา: 2026-11-25 20:35 (UTC+7)

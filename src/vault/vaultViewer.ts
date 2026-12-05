@@ -9,7 +9,17 @@
  * ============================================================
  */
 
-import type { EvaluationRow, LessonPlanData, LongTermPlanData, RubricData } from '../types';
+import {
+  getRubricDomains,
+  isMultiRubricData,
+  type AnyRubricPayload,
+  type EvaluationRow,
+  type LessonPlanData,
+  type LongTermPlanData,
+  type MultiRubricData,
+  type RubricData,
+  type RubricDomain,
+} from '../types';
 import { formatActivitiesToHtml, getRubricScaleInfo } from '../templates';
 import {
   buildFullPlanHtml,
@@ -21,6 +31,7 @@ import {
 } from '../exporter';
 import {
   copyRubricToClipboard,
+  copySingleRubricTableToClipboard,
   exportRubricToDocx,
   getRubricCriterionCopyContent,
   getRubricGuideCopyContent,
@@ -222,7 +233,107 @@ function renderLessonPlanPaper(data: LessonPlanData): string {
   `;
 }
 
-function renderRubricPaper(data: RubricData): string {
+function renderMultiRubricPaper(data: MultiRubricData): string {
+  const scaleInfo = getRubricScaleInfo(data.levelCount || 4);
+  const scaleLabels =
+    Array.isArray(data.scaleLabels) && data.scaleLabels.length === scaleInfo.scaleLabels.length
+      ? data.scaleLabels
+      : scaleInfo.scaleLabels;
+  const scoringGuide =
+    Array.isArray(data.scoringGuide) && data.scoringGuide.length > 0
+      ? data.scoringGuide
+      : scaleInfo.guideEntries;
+  const totalPages = (data.rubrics || []).length;
+
+  return (data.rubrics || [])
+    .map((rubric, tIdx) => {
+      const headerCols = [
+        `<th style="width: 22%;">ประเด็นการประเมิน</th>`,
+        ...scaleLabels.map(lbl => `<th>${escapeHtml(lbl)}</th>`),
+      ].join('');
+
+      const bodyRows = (rubric.criteria || [])
+        .map((row, rIdx) => {
+          const descCells = scaleLabels
+            .map((_, dIdx) => {
+              const val = row.descriptors?.[dIdx] || '-';
+              return `<td contenteditable="true" data-vv-mr-table="${tIdx}" data-vv-mr-row="${rIdx}" data-vv-mr-desc="${dIdx}">${formatMultilineHtml(val)}</td>`;
+            })
+            .join('');
+          return `
+            <tr>
+              <td class="font-bold" contenteditable="true" data-vv-mr-table="${tIdx}" data-vv-mr-row="${rIdx}" data-vv-mr-aspect="1">${formatMultilineHtml(row.aspect || '-')}</td>
+              ${descCells}
+            </tr>
+          `;
+        })
+        .join('');
+
+      const guideRows = scoringGuide
+        .map(
+          entry => `
+          <tr>
+            <td style="border:none; padding: 2px 10px 2px 0; white-space:nowrap;">${entry.score} คะแนน</td>
+            <td style="border:none; padding: 2px 12px; color:#475569; white-space:nowrap;">หมายถึง</td>
+            <td style="border:none; padding: 2px 0; font-weight:700;">${escapeHtml(entry.label)}</td>
+          </tr>
+        `
+        )
+        .join('');
+
+      const tableDomains = getRubricDomains(rubric);
+      const viewerDomainMeta: Record<RubricDomain, { label: string; style: string }> = {
+        K: { label: 'K • ด้านความรู้', style: 'background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;' },
+        P: { label: 'P • ด้านทักษะและกระบวนการ', style: 'background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;' },
+        A: { label: 'A • ด้านคุณลักษณะอันพึงประสงค์', style: 'background:#FAF5FF;color:#7E22CE;border:1px solid #E9D5FF;' },
+      };
+      const domainBadgesHtml = (tableDomains.length > 0 ? tableDomains : (['K'] as RubricDomain[]))
+        .map(d => {
+          const meta = viewerDomainMeta[d];
+          return `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full" style="${meta.style}">${escapeHtml(meta.label)}</span>`;
+        })
+        .join('');
+
+      return `
+        ${tIdx > 0 ? '<div class="vault-lt-page-break" style="margin-top: 26px; border-top: 1px dashed #CBD5E1; padding-top: 18px;"></div>' : ''}
+        <div class="vault-section-copy-bar no-print" style="margin-top: 0; margin-bottom: 10px;">
+          <div class="flex items-center gap-2 flex-wrap" style="font-family:'Sarabun',sans-serif;">
+            ${domainBadgesHtml}
+            <span class="text-xs font-semibold text-slate-500">หน้า ${tIdx + 1}/${totalPages}</span>
+          </div>
+          <button type="button" class="vault-section-copy-btn" data-vv-copy-multi-rubric="${tIdx}">
+            ${COPY_ICON_SVG}<span>คัดลอกตารางนี้</span>
+          </button>
+        </div>
+
+        <div style="text-align:center; font-size: 16pt; font-weight: 700; margin-bottom: 12px; line-height: 1.35;">
+          <div>เกณฑ์การประเมินการเรียนรู้</div>
+          <div contenteditable="true" data-vv-mr-name="${tIdx}">${escapeHtml(rubric.instrumentName || rubric.domainLabel)}</div>
+        </div>
+
+        <table class="vault-viewer-table">
+          <thead>
+            <tr>${headerCols}</tr>
+          </thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+
+        <div style="margin-top: 16px;">
+          <div class="font-bold" style="font-size: 16pt; padding-left: 16px;">เกณฑ์การให้คะแนน</div>
+          <table style="border-collapse:collapse; border:none; margin-left: 32px; font-size: 16pt;">
+            <tbody>${guideRows}</tbody>
+          </table>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderRubricPaper(payload: AnyRubricPayload): string {
+  if (isMultiRubricData(payload)) {
+    return renderMultiRubricPaper(payload);
+  }
+  const data = payload as RubricData;
   const scaleInfo = getRubricScaleInfo(data.levelCount || 4);
   const scaleLabels = Array.isArray(data.scaleLabels) && data.scaleLabels.length === scaleInfo.keys.length
     ? data.scaleLabels
@@ -568,6 +679,33 @@ function syncDomToWorkingPayload(
   }
 
   if (docType === 'rubric') {
+    if (isMultiRubricData(workingPayload)) {
+      paperEl.querySelectorAll<HTMLElement>('[data-vv-mr-name]').forEach(el => {
+        const tIdx = parseInt(el.dataset.vvMrName || '-1', 10);
+        if (tIdx >= 0 && workingPayload.rubrics[tIdx]) {
+          workingPayload.rubrics[tIdx].instrumentName = (el.innerText || '').trim() || workingPayload.rubrics[tIdx].instrumentName;
+        }
+      });
+
+      paperEl.querySelectorAll<HTMLElement>('[data-vv-mr-aspect]').forEach(el => {
+        const tIdx = parseInt(el.dataset.vvMrTable || '-1', 10);
+        const rIdx = parseInt(el.dataset.vvMrRow || '-1', 10);
+        if (tIdx >= 0 && rIdx >= 0 && workingPayload.rubrics[tIdx]?.criteria?.[rIdx]) {
+          workingPayload.rubrics[tIdx].criteria[rIdx].aspect = (el.innerText || '').trim() || '-';
+        }
+      });
+
+      paperEl.querySelectorAll<HTMLElement>('[data-vv-mr-desc]').forEach(el => {
+        const tIdx = parseInt(el.dataset.vvMrTable || '-1', 10);
+        const rIdx = parseInt(el.dataset.vvMrRow || '-1', 10);
+        const dIdx = parseInt(el.dataset.vvMrDesc || '-1', 10);
+        if (tIdx >= 0 && rIdx >= 0 && dIdx >= 0 && workingPayload.rubrics[tIdx]?.criteria?.[rIdx]) {
+          workingPayload.rubrics[tIdx].criteria[rIdx].descriptors[dIdx] = (el.innerText || '').trim() || '-';
+        }
+      });
+      return;
+    }
+
     const rb = workingPayload as RubricData;
     const titleEl = paperEl.querySelector<HTMLElement>('[data-vv-rubric-title]');
     if (titleEl) rb.title = (titleEl.innerText || '').trim();
@@ -701,6 +839,13 @@ function buildUpdatedSummaryMeta(file: VaultFile, payload: unknown): VaultFileSu
       courseCode: lt.courseCode || base.courseCode,
     };
   }
+  if (isMultiRubricData(payload)) {
+    return {
+      ...base,
+      grade: payload.gradeLevel || base.grade,
+      topic: payload.lessonTopic || base.topic,
+    };
+  }
   const rb = payload as RubricData;
   return {
     ...base,
@@ -737,7 +882,7 @@ export async function openVaultViewer(
   if (file.docType === 'lesson_plan') {
     paperInnerHtml = renderLessonPlanPaper(workingPayload as LessonPlanData);
   } else if (file.docType === 'rubric') {
-    paperInnerHtml = renderRubricPaper(workingPayload as RubricData);
+    paperInnerHtml = renderRubricPaper(workingPayload as AnyRubricPayload);
   } else {
     paperInnerHtml = renderLongTermPaper(workingPayload as LongTermPlanData);
   }
@@ -843,9 +988,25 @@ export async function openVaultViewer(
       return;
     }
 
-    // 2. Rubric criterion row copy
+    // 2.0 Multi-Instrument Rubric single-table copy
+    const mrCopyBtn = target.closest<HTMLElement>('[data-vv-copy-multi-rubric]');
+    if (mrCopyBtn && file.docType === 'rubric' && isMultiRubricData(workingPayload)) {
+      syncDomToWorkingPayload(file.docType, paperEl, workingPayload);
+      const tIdx = parseInt(mrCopyBtn.dataset.vvCopyMultiRubric || '-1', 10);
+      const rubric = workingPayload.rubrics[tIdx];
+      if (rubric) {
+        const ok = await copySingleRubricTableToClipboard(rubric, workingPayload);
+        showVaultToast(
+          ok ? `คัดลอก "${rubric.instrumentName}" สำเร็จ` : 'ไม่สามารถคัดลอกได้',
+          ok ? 'success' : 'error'
+        );
+      }
+      return;
+    }
+
+    // 2. Legacy Rubric criterion row copy
     const rbRowBtn = target.closest<HTMLElement>('[data-vv-copy-rubric-row]');
-    if (rbRowBtn && file.docType === 'rubric') {
+    if (rbRowBtn && file.docType === 'rubric' && !isMultiRubricData(workingPayload)) {
       syncDomToWorkingPayload(file.docType, paperEl, workingPayload);
       const rowIdx = parseInt(rbRowBtn.dataset.vvCopyRubricRow || '-1', 10);
       const { html, plainText } = getRubricCriterionCopyContent(workingPayload as RubricData, rowIdx);
@@ -859,9 +1020,9 @@ export async function openVaultViewer(
       return;
     }
 
-    // 3. Rubric scoring guide copy
+    // 3. Legacy Rubric scoring guide copy
     const rbGuideBtn = target.closest<HTMLElement>('[data-vv-copy-rubric-guide]');
-    if (rbGuideBtn && file.docType === 'rubric') {
+    if (rbGuideBtn && file.docType === 'rubric' && !isMultiRubricData(workingPayload)) {
       syncDomToWorkingPayload(file.docType, paperEl, workingPayload);
       const { html, plainText } = getRubricGuideCopyContent(workingPayload as RubricData);
       const ok = await copyRichText(html, plainText);
@@ -944,7 +1105,7 @@ export async function openVaultViewer(
       const lp = workingPayload as LessonPlanData;
       ok = await copyRichText(buildFullPlanHtml(lp), buildFullPlanPlainText(lp));
     } else if (file.docType === 'rubric') {
-      ok = await copyRubricToClipboard(workingPayload as RubricData);
+      ok = await copyRubricToClipboard(workingPayload as AnyRubricPayload);
     } else {
       ok = await copyLongTermRichText(workingPayload as LongTermPlanData, paperEl);
     }
@@ -977,7 +1138,7 @@ export async function openVaultViewer(
       if (file.docType === 'lesson_plan') {
         await exportToDocx(workingPayload as LessonPlanData, file.title);
       } else if (file.docType === 'rubric') {
-        await exportRubricToDocx(workingPayload as RubricData, file.title);
+        await exportRubricToDocx(workingPayload as AnyRubricPayload, file.title);
       } else {
         await exportLongTermToDocx(workingPayload as LongTermPlanData, file.title);
       }

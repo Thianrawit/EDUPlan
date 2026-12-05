@@ -47,7 +47,7 @@ async function checkOnce(fromFocus = false): Promise<void> {
   const { room } = activeOptions;
   if (room.syncMode !== 'google' || !room.sheet?.spreadsheetId) return;
   const auth = getAuthState();
-  if (!auth.signedIn || !auth.tokenValid) return;
+  if (!auth.signedIn || auth.needsReconnect) return;
 
   const fileId = room.sheet.spreadsheetId;
   pollingInFlight = true;

@@ -157,7 +157,7 @@ export interface LessonPlanData {
   teacher_position?: string;
 }
 
-/** โครงสร้างข้อมูลเกณฑ์การประเมินรูบริกสกอร์ (Rubric Score Generator) */
+/** โครงสร้างข้อมูลเกณฑ์การประเมินรูบริกสกอร์รุ่นเดิม (Legacy — คงไว้เพื่อรองรับไฟล์เก่าใน Vault) */
 export interface RubricCriterion {
   aspect: string; // เช่น "1. ด้านความรู้ (Knowledge: K)"
   target: string; // เช่น "สรุปจุดประสงค์ K จากแผน..."
@@ -169,6 +169,103 @@ export interface RubricData {
   levelCount: number; // 3 | 4 | 5
   scaleLabels: string[]; // เช่น ["ดีมาก (4)", "ดี (3)", "พอใช้ (2)", "ปรับปรุง (1)"]
   criteria: RubricCriterion[];
+}
+
+/** โครงสร้างข้อมูลเกณฑ์การประเมินรูบริกแบบหลายเครื่องมือ (Multi-Instrument Rubric Generator) */
+export type RubricDomain = 'K' | 'P' | 'A';
+export type RubricLevelCount = 3 | 4 | 5;
+
+export interface RubricCriterionRow {
+  aspect: string;        // ประเด็นการประเมิน เช่น "ความรับผิดชอบ", "ซื่อสัตย์", "มีวินัย"
+  descriptors: string[]; // คำอธิบายระดับคุณภาพ เรียงจากคะแนนสูงสุด -> ต่ำสุด จำนวนเท่ากับ levelCount
+}
+
+export interface RubricInstrumentTable {
+  id: string;                     // รหัสอ้างอิงเฉพาะตาราง เช่น "rubric-k-p-1", "rubric-a-1"
+  domains: RubricDomain[];        // อาเรย์ของด้านที่เครื่องมือนี้วัด เช่น ['K', 'P'] หรือ ['A']
+  domain?: RubricDomain;          // คงไว้แบบ Optional เพื่อ Backward Compatibility กับข้อมูลเก่าที่บันทึกไว้ในคลัง/Storage
+  domainLabel: string;            // เช่น "ด้านความรู้ (K) และด้านทักษะและกระบวนการ (P)"
+  instrumentName: string;         // ชื่อเครื่องมือจริง เช่น "แบบประเมินแบบทดสอบท้ายบท" (ห้ามเติมวงเล็บด้านเพื่อแยกตาราง)
+  criteria: RubricCriterionRow[]; // ประเด็นการประเมินย่อยแบบแยกประเด็นเดี่ยว
+}
+
+const RUBRIC_DOMAIN_ORDER: Record<RubricDomain, number> = { K: 0, P: 1, A: 2 };
+const RUBRIC_DOMAIN_TEXT: Record<RubricDomain, string> = {
+  K: 'ด้านความรู้ (K)',
+  P: 'ด้านทักษะและกระบวนการ (P)',
+  A: 'ด้านคุณลักษณะอันพึงประสงค์ (A)',
+};
+
+/**
+ * Helper กลางคืนค่าอาเรย์ของด้าน (K, P, A) ที่ตารางนี้วัด รองรับทั้งรูปแบบใหม่ (domains[]) และรูปแบบเก่า (domain เดี่ยว)
+ */
+export function getRubricDomains(table: Partial<RubricInstrumentTable> | null | undefined): RubricDomain[] {
+  if (!table) return [];
+  const rawList: unknown[] =
+    Array.isArray(table.domains) && table.domains.length > 0
+      ? table.domains
+      : table.domain
+        ? [table.domain]
+        : [];
+  const unique = new Set<RubricDomain>();
+  for (const item of rawList) {
+    const up = String(item || '').trim().toUpperCase();
+    if (up === 'K' || up === 'P' || up === 'A') {
+      unique.add(up);
+    }
+  }
+  return Array.from(unique).sort((a, b) => RUBRIC_DOMAIN_ORDER[a] - RUBRIC_DOMAIN_ORDER[b]);
+}
+
+/**
+ * สร้างข้อความสรุปด้านภาษาไทยจากอาเรย์ domains เช่น ['K', 'P'] -> "ด้านความรู้ (K) และด้านทักษะและกระบวนการ (P)"
+ */
+export function formatRubricDomainsLabel(domains: RubricDomain[]): string {
+  const ordered = Array.from(new Set(domains)).sort(
+    (a, b) => RUBRIC_DOMAIN_ORDER[a] - RUBRIC_DOMAIN_ORDER[b]
+  );
+  const labels = ordered.map(d => RUBRIC_DOMAIN_TEXT[d]);
+  if (labels.length === 0) return 'ด้านการเรียนรู้';
+  if (labels.length === 1) return labels[0];
+  if (labels.length === 2) return `${labels[0]} และ${labels[1]}`;
+  return `${labels.slice(0, -1).join(', ')} และ${labels[labels.length - 1]}`;
+}
+
+export interface RubricScoringGuideItem {
+  score: number; // เช่น 3, 2, 1
+  label: string; // เช่น "ดี", "พอใช้", "ปรับปรุง"
+}
+
+export interface MultiRubricData {
+  lessonTopic: string;
+  gradeLevel?: string;
+  detectionSource: 'section_9' | 'full_plan_fallback';
+  levelCount: RubricLevelCount;
+  scaleLabels: string[]; // เช่น ["ดี (3)", "พอใช้ (2)", "ปรับปรุง (1)"]
+  scoringGuide: RubricScoringGuideItem[];
+  rubrics: RubricInstrumentTable[]; // แตก 1 ตารางต่อ 1 เครื่องมือการวัด ครอบคลุมครบ K, P, A
+}
+
+/** Union รองรับทั้ง MultiRubricData ใหม่และ RubricData รุ่นเดิมในคลังเอกสาร */
+export type AnyRubricPayload = MultiRubricData | RubricData;
+
+/** ผลลัพธ์การสกัดเนื้อหาแผนการสอนจาก .docx แบบ 2 ชั้นสำหรับระบบ Rubric */
+export interface RubricExtractionResult {
+  detectionMode: 'section_9' | 'full_plan_fallback';
+  lessonTopic: string;
+  gradeLevel: string;
+  rawTextLength: number;
+  section9Markdown: string;
+  contextSummary: string;
+  fullPlanCompact: string;
+}
+
+export function isMultiRubricData(payload: unknown): payload is MultiRubricData {
+  return Boolean(
+    payload &&
+    typeof payload === 'object' &&
+    Array.isArray((payload as MultiRubricData).rubrics)
+  );
 }
 
 /** โครงสร้างข้อมูลโมเดล BYOK ที่ดึงมาจาก Google API */

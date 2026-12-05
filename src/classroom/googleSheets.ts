@@ -1,9 +1,9 @@
 // ============================================================
 // EDUPLAN Classroom — Google Sheets API, Drive appDataFolder Sync, Google Picker
-// (ทำงานฝั่ง Browser ล้วน ผ่าน REST API + OAuth token จาก GIS)
+// (ทำงานผ่าน REST API + OAuth 2.0 Token / Auto-Silent Refresh ผ่าน Cloudflare Worker)
 // ============================================================
 import { applyMapping, guessHeaderRow, guessMapping } from './excelService';
-import { ensureToken, forceRefreshToken, getApiKey, getAppId, getAuthState, loadScript } from './googleAuth';
+import { forceRefreshToken, getApiKey, getAppId, getAuthState, getValidAccessToken, loadScript } from './googleAuth';
 import {
   buildSyncSnapshot,
   deleteClassroom,
@@ -83,7 +83,7 @@ export function isGoogleNotFoundError(err: unknown): boolean {
 }
 
 async function gfetch<T = unknown>(url: string, init: RequestInit = {}, retry = true): Promise<T> {
-  const token = await ensureToken();
+  const token = await getValidAccessToken();
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
   if (init.body && typeof init.body === 'string' && !headers.has('Content-Type')) {
@@ -1382,7 +1382,7 @@ export async function syncClassroomDriveProperties(c: Classroom, collabs?: Colla
   if (!fileId || !getAuthState().signedIn) return;
   if (c.role && c.role !== 'owner' && c.role !== 'creator') return;
   const properties = buildDrivePropertiesPayload(c, collabs ?? c.collaborators);
-  const token = await ensureToken();
+  const token = await getValidAccessToken();
   const url = `${DRIVE}/${encodeURIComponent(fileId)}?fields=id,properties`;
   const res = await fetch(url, {
     method: 'PATCH',
@@ -1473,7 +1473,7 @@ export async function addCollaborator(
   }
 
   const driveRole = role === 'viewer' ? 'reader' : 'writer';
-  const token = await ensureToken();
+  const token = await getValidAccessToken();
   const permRes = await fetch(
     `${DRIVE}/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=false&fields=id,emailAddress,role`,
     {
@@ -2618,7 +2618,7 @@ function loadPicker(): Promise<void> {
 export async function pickSpreadsheet(opts?: { sharedOnly?: boolean; title?: string }): Promise<{ id: string; name: string } | null> {
   const apiKey = getApiKey();
   if (!apiKey) throw new Error('ยังไม่ได้ตั้งค่า VITE_GOOGLE_API_KEY จึงเปิด Google Picker ไม่ได้');
-  const token = await ensureToken();
+  const token = await getValidAccessToken();
   await loadPicker();
   const gp = window.google?.picker;
   if (!gp) throw new Error('Google Picker ไม่พร้อมใช้งาน');

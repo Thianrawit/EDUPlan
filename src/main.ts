@@ -49,13 +49,26 @@ import {
   formatCompetenciesText,
   formatActivitiesToHtml,
   type LessonPlanInput,
-  buildRubricSystemInstruction,
-  buildRubricPrompt,
-  parseRubricResponse,
   getRubricScaleInfo,
-  generateStandardRubric,
+  extractRubricContextFromDocxHtml,
+  buildMultiRubricSystemInstruction,
+  buildMultiRubricPrompt,
+  buildRubricRefineSystemInstruction,
+  buildRubricRefinePrompt,
+  parseMultiRubricResponse,
+  generateStandardMultiRubric,
 } from './templates';
-import type { LessonPlanData, EvaluationRow, RubricData, RubricCriterion, ByokModelItem, SystemTierModels } from './types';
+import {
+  getRubricDomains,
+  type LessonPlanData,
+  type EvaluationRow,
+  type MultiRubricData,
+  type RubricDomain,
+  type RubricExtractionResult,
+  type RubricLevelCount,
+  type ByokModelItem,
+  type SystemTierModels,
+} from './types';
 import {
   callGemini,
   refineWithGemini,
@@ -81,14 +94,16 @@ import {
   getHeaderDisplayValues,
   copyRichText,
   getSectionCopyContent,
-  exportRubricToDocx,
-  copyRubricToClipboard,
+  exportMultiRubricToDocx,
+  copySingleRubricTableToClipboard,
+  copyAllRubricTablesToClipboard,
 } from './exporter';
 import mammoth from 'mammoth';
 import { longTermController } from './longTermModule';
 import { batchStructureController } from './batchStructureView';
 import { vaultController } from './vault/vaultView';
 import { configureVaultNavigation, openSaveToVaultModal } from './vault/saveModal';
+import { deepClone } from './vault/vaultDb';
 
 // ============================================================
 // State
@@ -141,23 +156,29 @@ interface AppState {
 }
 
 interface RubricState {
-  levelCount: 3 | 4 | 5;
+  levelCount: RubricLevelCount;
   file: File | null;
   extractedText: string;
+  extraction: RubricExtractionResult | null;
   fileName: string;
   fileSize: number;
-  rubricData: RubricData | null;
+  rubricData: MultiRubricData | null;
+  previousRubricData: MultiRubricData | null;
   isGenerating: boolean;
+  isRefining: boolean;
 }
 
 const rubricState: RubricState = {
   levelCount: 4,
   file: null,
   extractedText: '',
+  extraction: null,
   fileName: '',
   fileSize: 0,
   rubricData: null,
+  previousRubricData: null,
   isGenerating: false,
+  isRefining: false,
 };
 
 const thaiDateNow = getCurrentThaiDate();
@@ -3317,109 +3338,257 @@ function formatFileSize(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
-function renderRubricPreview(data: RubricData) {
-  const titleEl = document.getElementById('rubric-preview-title');
-  if (titleEl) {
-    titleEl.textContent = data.title || 'เกณฑ์การประเมินการเรียนรู้ (Rubric Assessment)';
+function getRubricDomainBadgeStyle(domain: RubricDomain): { label: string; classes: string } {
+  if (domain === 'K') {
+    return {
+      label: 'K • ด้านความรู้',
+      classes: 'bg-blue-50 text-blue-700 border-blue-200',
+    };
   }
-
-  const scaleInfo = getRubricScaleInfo(data.levelCount);
-  const tableWrapper = document.getElementById('rubric-table-wrapper');
-  if (tableWrapper) {
-    const headerCols = [
-      '<th class="border border-slate-900 bg-slate-50 px-3 py-2 text-center font-bold text-sm text-slate-900 w-1/4">ประเด็นการประเมิน</th>',
-      ...data.scaleLabels.map(lbl => `<th class="border border-slate-900 bg-slate-50 px-3 py-2 text-center font-bold text-sm text-slate-900">${escapeHtml(lbl)}</th>`)
-    ].join('');
-
-    const bodyRows = data.criteria.map((crit, idx) => {
-      const descCells = scaleInfo.keys.map(k => {
-        const desc = crit.descriptors[k] || '-';
-        return `<td class="rubric-cell border border-slate-900 p-2.5 text-xs sm:text-sm text-slate-800 align-top focus:bg-amber-50 focus:outline-none" contenteditable="true" data-row="${idx}" data-key="${escapeHtml(k)}">${escapeHtml(desc)}</td>`;
-      }).join('');
-
-      return `
-        <tr>
-          <td class="rubric-cell-aspect border border-slate-900 p-2.5 text-xs sm:text-sm text-slate-900 align-top focus:bg-amber-50 focus:outline-none" contenteditable="true" data-row="${idx}">
-            <div class="font-bold text-slate-900">${escapeHtml(crit.aspect)}</div>
-            ${crit.target ? `<div class="text-xs text-slate-600 italic mt-1 font-normal">${escapeHtml(crit.target)}</div>` : ''}
-          </td>
-          ${descCells}
-        </tr>
-      `;
-    }).join('');
-
-    tableWrapper.innerHTML = `
-      <table class="w-full border-collapse border border-slate-900 text-left" style="font-family: 'TH SarabunPSK', Sarabun, sans-serif;">
-        <thead>
-          <tr>${headerCols}</tr>
-        </thead>
-        <tbody>
-          ${bodyRows}
-        </tbody>
-      </table>
-    `;
+  if (domain === 'P') {
+    return {
+      label: 'P • ด้านทักษะและกระบวนการ',
+      classes: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    };
   }
-
-  // Scoring Guide Table (Borderless Table)
-  const guideWrapper = document.getElementById('rubric-guide-wrapper');
-  if (guideWrapper) {
-    const guideRows = scaleInfo.guideEntries.map(entry => {
-      return `
-        <tr class="text-sm">
-          <td class="py-1 pr-4 text-slate-800 font-medium whitespace-nowrap">คะแนน ${entry.score}</td>
-          <td class="py-1 px-4 text-slate-500 whitespace-nowrap">หมายถึง</td>
-          <td class="py-1 pl-4 text-slate-900 font-bold">${entry.label}</td>
-        </tr>
-      `;
-    }).join('');
-
-    guideWrapper.innerHTML = `
-      <div class="max-w-md" style="font-family: 'TH SarabunPSK', Sarabun, sans-serif;">
-        <h4 class="font-bold text-slate-900 text-base mb-2">เกณฑ์การให้คะแนน</h4>
-        <table class="w-auto border-none">
-          <tbody>
-            ${guideRows}
-          </tbody>
-        </table>
-      </div>
-    `;
-  }
+  return {
+    label: 'A • ด้านคุณลักษณะอันพึงประสงค์',
+    classes: 'bg-purple-50 text-purple-700 border-purple-200',
+  };
 }
 
-function getRubricDataFromDOM(): RubricData {
-  if (!rubricState.rubricData) {
-    rubricState.rubricData = generateStandardRubric(rubricState.extractedText || '', rubricState.levelCount);
-  }
-  const current = rubricState.rubricData;
-  const titleEl = document.getElementById('rubric-preview-title');
-  if (titleEl && titleEl.textContent) {
-    current.title = titleEl.textContent.trim();
-  }
+function syncRubricLevelCardsUI(level: RubricLevelCount) {
+  rubricState.levelCount = level;
+  document.querySelectorAll('.rubric-level-card').forEach(c => {
+    const cardLevel = parseInt((c as HTMLElement).dataset.level || '4', 10);
+    const isCurrent = cardLevel === level;
+    c.classList.toggle('active', isCurrent);
+    c.classList.toggle('border-purple-600', isCurrent);
+    c.classList.toggle('bg-purple-50/40', isCurrent);
+    c.classList.toggle('shadow-xs', isCurrent);
+    c.classList.toggle('border-slate-200', !isCurrent);
+    c.classList.toggle('bg-white', !isCurrent);
 
-  // Sync aspect & targets from DOM
-  const aspectCells = document.querySelectorAll('.rubric-cell-aspect');
-  aspectCells.forEach((cell, idx) => {
-    if (current.criteria[idx]) {
-      const aspectDiv = cell.querySelector('.font-bold');
-      const targetDiv = cell.querySelector('.italic');
-      if (aspectDiv && aspectDiv.textContent) {
-        current.criteria[idx].aspect = aspectDiv.textContent.trim();
-      } else if (cell.textContent) {
-        current.criteria[idx].aspect = cell.textContent.trim();
-      }
-      if (targetDiv && targetDiv.textContent) {
-        current.criteria[idx].target = targetDiv.textContent.trim();
+    const radio = c.querySelector('input[type="radio"]') as HTMLInputElement | null;
+    if (radio) radio.checked = isCurrent;
+
+    const dot = c.querySelector('.level-radio-dot');
+    if (dot) {
+      if (isCurrent) {
+        dot.className = 'level-radio-dot w-4 h-4 rounded-full border-2 border-purple-600 bg-purple-600 flex items-center justify-center text-white';
+        dot.innerHTML = '<svg class="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>';
+      } else {
+        dot.className = 'level-radio-dot w-4 h-4 rounded-full border-2 border-slate-300';
+        dot.innerHTML = '';
       }
     }
   });
+}
 
-  // Sync descriptors from DOM
-  const descCells = document.querySelectorAll('.rubric-cell');
-  descCells.forEach(cell => {
-    const rowIdx = parseInt((cell as HTMLElement).dataset.row || '-1', 10);
-    const key = (cell as HTMLElement).dataset.key;
-    if (rowIdx >= 0 && key && current.criteria[rowIdx]) {
-      current.criteria[rowIdx].descriptors[key] = (cell.textContent || '').trim();
+function updateRubricUndoButtonVisibility() {
+  const undoBtn = document.getElementById('btn-rubric-undo');
+  if (!undoBtn) return;
+  undoBtn.classList.toggle('hidden', !rubricState.previousRubricData);
+}
+
+function renderRubricPreview(data: MultiRubricData) {
+  const scaleInfo = getRubricScaleInfo(data.levelCount || 4);
+  const scaleLabels =
+    Array.isArray(data.scaleLabels) && data.scaleLabels.length === scaleInfo.scaleLabels.length
+      ? data.scaleLabels
+      : scaleInfo.scaleLabels;
+  const scoringGuide =
+    Array.isArray(data.scoringGuide) && data.scoringGuide.length > 0
+      ? data.scoringGuide
+      : scaleInfo.guideEntries;
+
+  // 1. Update Detection Source Badge
+  const detectionBadge = document.getElementById('rubric-detection-badge');
+  if (detectionBadge) {
+    if (data.detectionSource === 'section_9') {
+      detectionBadge.className =
+        'inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+      detectionBadge.innerHTML =
+        '<svg class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg><span>ดึงเครื่องมือวัดจากหัวข้อการวัดผลประเมินผลในแผน</span>';
+    } else {
+      detectionBadge.className =
+        'inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
+      detectionBadge.innerHTML =
+        '<svg class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" /></svg><span>ไม่พบตารางวัดผลครบถ้วน — AI สังเคราะห์เครื่องมือวัดจากแผนทั้งฉบับ</span>';
+    }
+  }
+
+  // 2. Update Instrument Count Badge (แสดงจำนวนเครื่องมือจริงหลังยุบรวม + ครอบคลุมทุกด้าน)
+  const countBadge = document.getElementById('rubric-count-badge');
+  if (countBadge) {
+    const domainOrder: Record<RubricDomain, number> = { K: 0, P: 1, A: 2 };
+    const domainsSet = new Set<RubricDomain>();
+    (data.rubrics || []).forEach(r => {
+      getRubricDomains(r).forEach(d => domainsSet.add(d));
+    });
+    const domainsCovered = Array.from(domainsSet)
+      .sort((a, b) => domainOrder[a] - domainOrder[b])
+      .join(', ');
+    countBadge.textContent = `ทั้งหมด ${(data.rubrics || []).length} แบบประเมิน (ครอบคลุม ${domainsCovered || 'K, P, A'})`;
+  }
+
+  // 3. Render Separate A4 Paper Card Per Instrument
+  const cardsContainer = document.getElementById('rubric-cards-container');
+  if (!cardsContainer) return;
+
+  const totalPages = (data.rubrics || []).length;
+  const copyIconSvg =
+    '<svg class="w-3.5 h-3.5 text-slate-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>';
+
+  cardsContainer.innerHTML = (data.rubrics || [])
+    .map((rubric, tableIdx) => {
+      const tableDomains = getRubricDomains(rubric);
+      const domainBadgesHtml = (tableDomains.length > 0 ? tableDomains : (['K'] as RubricDomain[]))
+        .map(d => {
+          const b = getRubricDomainBadgeStyle(d);
+          return `<span class="text-xs font-bold px-2.5 py-0.5 rounded-full border ${b.classes}">${escapeHtml(b.label)}</span>`;
+        })
+        .join('');
+      const headerCols = [
+        '<th class="border border-slate-900 bg-[#F8FAFC] px-3 py-2 text-center font-bold text-slate-900 w-[22%]">ประเด็นการประเมิน</th>',
+        ...scaleLabels.map(
+          lbl =>
+            `<th class="border border-slate-900 bg-[#F8FAFC] px-3 py-2 text-center font-bold text-slate-900">${escapeHtml(lbl)}</th>`
+        ),
+      ].join('');
+
+      const bodyRows = (rubric.criteria || [])
+        .map((row, rowIdx) => {
+          const descCells = scaleLabels
+            .map((_, dIdx) => {
+              const desc = row.descriptors?.[dIdx] || '-';
+              return `<td class="rubric-desc-cell border border-slate-900 p-2.5 text-slate-900 align-top focus:bg-amber-50 focus:outline-none" contenteditable="true" data-table="${tableIdx}" data-row="${rowIdx}" data-desc="${dIdx}">${escapeHtml(desc).replace(/\n/g, '<br/>')}</td>`;
+            })
+            .join('');
+
+          return `
+            <tr>
+              <td class="rubric-aspect-cell border border-slate-900 p-2.5 font-bold text-slate-900 align-top focus:bg-amber-50 focus:outline-none" contenteditable="true" data-table="${tableIdx}" data-row="${rowIdx}">${escapeHtml(row.aspect || '-').replace(/\n/g, '<br/>')}</td>
+              ${descCells}
+            </tr>
+          `;
+        })
+        .join('');
+
+      const guideRows = scoringGuide
+        .map(
+          entry => `
+            <tr>
+              <td class="py-0.5 pr-4 text-slate-900 whitespace-nowrap border-none">${entry.score} คะแนน</td>
+              <td class="py-0.5 px-4 text-slate-700 text-center whitespace-nowrap border-none">หมายถึง</td>
+              <td class="py-0.5 pl-4 text-slate-900 font-bold border-none">${escapeHtml(entry.label)}</td>
+            </tr>
+          `
+        )
+        .join('');
+
+      return `
+        <article class="a4-sheet bg-white rounded-[20px] shadow-md border border-slate-200 overflow-hidden" data-rubric-card="${tableIdx}">
+          <!-- Card Meta & Single-Table Copy Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 bg-[#F8FAFC] border-b border-slate-200 no-print">
+            <div class="flex items-center gap-2 flex-wrap">
+              ${domainBadgesHtml}
+              <span class="text-xs font-semibold text-slate-500">
+                หน้า ${tableIdx + 1}/${totalPages}
+              </span>
+            </div>
+            <button
+              type="button"
+              data-copy-single-rubric="${tableIdx}"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8.5px] border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+            >
+              ${copyIconSvg}
+              <span>คัดลอกตารางนี้</span>
+            </button>
+          </div>
+
+          <!-- A4 Document Body (TH SarabunPSK 16pt) -->
+          <div class="p-6 sm:p-10 text-black" style="font-family: 'TH SarabunPSK', 'TH Sarabun New', Sarabun, sans-serif; font-size: 16pt; line-height: 1.4;">
+            <div class="text-center font-bold text-slate-950 mb-4" style="font-size: 16pt;">
+              <div>เกณฑ์การประเมินการเรียนรู้</div>
+              <div
+                class="rubric-instrument-title inline-block px-2 py-0.5 rounded focus:bg-amber-50 focus:outline-none"
+                contenteditable="true"
+                data-table="${tableIdx}"
+              >${escapeHtml(rubric.instrumentName || rubric.domainLabel)}</div>
+            </div>
+
+            <div class="overflow-x-auto mb-5">
+              <table class="w-full border-collapse border border-slate-900 text-left" style="font-family: 'TH SarabunPSK', 'TH Sarabun New', Sarabun, sans-serif; font-size: 16pt;">
+                <thead>
+                  <tr>${headerCols}</tr>
+                </thead>
+                <tbody>
+                  ${bodyRows}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="mt-4" style="font-family: 'TH SarabunPSK', 'TH Sarabun New', Sarabun, sans-serif; font-size: 16pt;">
+              <div class="font-bold text-slate-950 mb-1" style="padding-left: 1.25rem;">เกณฑ์การให้คะแนน</div>
+              <table class="w-auto border-none" style="margin-left: 2.25rem; border-collapse: collapse;">
+                <tbody>
+                  ${guideRows}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  updateRubricUndoButtonVisibility();
+}
+
+function getRubricDataFromDOM(): MultiRubricData {
+  if (!rubricState.rubricData) {
+    const fallbackExtraction: RubricExtractionResult = rubricState.extraction || {
+      detectionMode: 'full_plan_fallback',
+      lessonTopic: rubricState.fileName ? rubricState.fileName.replace(/\.docx$/i, '') : 'แผนการจัดการเรียนรู้',
+      gradeLevel: '',
+      rawTextLength: rubricState.extractedText.length,
+      section9Markdown: '',
+      contextSummary: '',
+      fullPlanCompact: rubricState.extractedText,
+    };
+    rubricState.rubricData = generateStandardMultiRubric(fallbackExtraction, rubricState.levelCount);
+  }
+
+  const current = rubricState.rubricData;
+  const container = document.getElementById('rubric-cards-container');
+  if (!container) return current;
+
+  // Sync instrument names
+  container.querySelectorAll<HTMLElement>('.rubric-instrument-title').forEach(el => {
+    const tIdx = parseInt(el.dataset.table || '-1', 10);
+    if (tIdx >= 0 && current.rubrics[tIdx]) {
+      const val = (el.innerText || '').trim();
+      if (val) current.rubrics[tIdx].instrumentName = val;
+    }
+  });
+
+  // Sync aspect cells
+  container.querySelectorAll<HTMLElement>('.rubric-aspect-cell').forEach(cell => {
+    const tIdx = parseInt(cell.dataset.table || '-1', 10);
+    const rIdx = parseInt(cell.dataset.row || '-1', 10);
+    if (tIdx >= 0 && rIdx >= 0 && current.rubrics[tIdx]?.criteria?.[rIdx]) {
+      current.rubrics[tIdx].criteria[rIdx].aspect = (cell.innerText || '').trim() || '-';
+    }
+  });
+
+  // Sync descriptor cells
+  container.querySelectorAll<HTMLElement>('.rubric-desc-cell').forEach(cell => {
+    const tIdx = parseInt(cell.dataset.table || '-1', 10);
+    const rIdx = parseInt(cell.dataset.row || '-1', 10);
+    const dIdx = parseInt(cell.dataset.desc || '-1', 10);
+    if (tIdx >= 0 && rIdx >= 0 && dIdx >= 0 && current.rubrics[tIdx]?.criteria?.[rIdx]) {
+      current.rubrics[tIdx].criteria[rIdx].descriptors[dIdx] = (cell.innerText || '').trim() || '-';
     }
   });
 
@@ -3431,36 +3600,12 @@ function setupRubricModule() {
   document.querySelectorAll('.rubric-level-card').forEach(card => {
     card.addEventListener('click', () => {
       const levelStr = (card as HTMLElement).dataset.level;
-      const level = parseInt(levelStr || '4', 10) as 3 | 4 | 5;
-      rubricState.levelCount = level;
-
-      document.querySelectorAll('.rubric-level-card').forEach(c => {
-        const isCurrent = c === card;
-        c.classList.toggle('active', isCurrent);
-        c.classList.toggle('border-purple-600', isCurrent);
-        c.classList.toggle('bg-purple-50/40', isCurrent);
-        c.classList.toggle('shadow-xs', isCurrent);
-        c.classList.toggle('border-slate-200', !isCurrent);
-        c.classList.toggle('bg-white', !isCurrent);
-
-        const radio = c.querySelector('input[type="radio"]') as HTMLInputElement | null;
-        if (radio) radio.checked = isCurrent;
-
-        const dot = c.querySelector('.level-radio-dot');
-        if (dot) {
-          if (isCurrent) {
-            dot.className = 'level-radio-dot w-4 h-4 rounded-full border-2 border-purple-600 bg-purple-600 flex items-center justify-center text-white';
-            dot.innerHTML = '<svg class="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>';
-          } else {
-            dot.className = 'level-radio-dot w-4 h-4 rounded-full border-2 border-slate-300';
-            dot.innerHTML = '';
-          }
-        }
-      });
+      const level = parseInt(levelStr || '4', 10) as RubricLevelCount;
+      syncRubricLevelCardsUI(level);
     });
   });
 
-  // 2. Drag & Drop and File Input
+  // 2. Drag & Drop and File Input (2-Layer Smart Section 9 Extractor via mammoth.convertToHtml)
   const dropzone = document.getElementById('rubric-dropzone');
   const fileInput = document.getElementById('rubric-file-input') as HTMLInputElement | null;
   const fileInfoBox = document.getElementById('rubric-file-info');
@@ -3479,10 +3624,16 @@ function setupRubricModule() {
 
     try {
       const arrayBuffer = await file.arrayBuffer();
-      const result = await mammoth.extractRawText({ arrayBuffer });
-      const extractedText = (result.value || '').trim();
+      // ใช้ convertToHtml พร้อมตัด <img>/base64 ออกทั้งหมด เพื่อรักษาโครงสร้างตารางและประหยัด Token
+      const htmlResult = await mammoth.convertToHtml(
+        { arrayBuffer },
+        {
+          convertImage: mammoth.images.imgElement(() => Promise.resolve({ src: '' })),
+        }
+      );
+      const extraction = extractRubricContextFromDocxHtml(htmlResult.value || '', file.name);
 
-      if (extractedText.length < 100) {
+      if (extraction.rawTextLength < 100) {
         showToast('ไม่พบเนื้อหาแผนการสอนในเอกสาร กรุณาตรวจสอบไฟล์', 'error');
         return;
       }
@@ -3490,19 +3641,25 @@ function setupRubricModule() {
       rubricState.file = file;
       rubricState.fileName = file.name;
       rubricState.fileSize = file.size;
-      rubricState.extractedText = extractedText;
+      rubricState.extractedText = extraction.fullPlanCompact;
+      rubricState.extraction = extraction;
+
+      const modeText =
+        extraction.detectionMode === 'section_9'
+          ? 'พบหัวข้อการวัดผลประเมินผลครบ K-P-A'
+          : 'จะวิเคราะห์และสังเคราะห์เครื่องมือจากแผนทั้งฉบับ';
 
       if (fileNameEl) fileNameEl.textContent = file.name;
       if (fileDetailsEl) {
-        fileDetailsEl.textContent = `${formatFileSize(file.size)} • ความยาว ${extractedText.length.toLocaleString()} ตัวอักษร`;
+        fileDetailsEl.textContent = `${formatFileSize(file.size)} • ${extraction.rawTextLength.toLocaleString()} ตัวอักษร • ${modeText}`;
       }
 
       if (dropzone) dropzone.classList.add('hidden');
       if (fileInfoBox) fileInfoBox.classList.remove('hidden');
 
-      showToast(`โหลดไฟล์ ${file.name} สำเร็จ (${extractedText.length.toLocaleString()} ตัวอักษร)`, 'success');
+      showToast(`โหลดไฟล์ ${file.name} สำเร็จ (${modeText})`, 'success');
     } catch (err: any) {
-      console.error('Error extracting text from docx:', err);
+      console.error('Error extracting docx for rubric:', err);
       showToast('ไม่สามารถอ่านไฟล์ .docx ได้: ' + (err?.message || 'รูปแบบไฟล์ไม่ถูกต้อง'), 'error');
     }
   }
@@ -3540,6 +3697,7 @@ function setupRubricModule() {
     removeFileBtn.addEventListener('click', () => {
       rubricState.file = null;
       rubricState.extractedText = '';
+      rubricState.extraction = null;
       rubricState.fileName = '';
       rubricState.fileSize = 0;
       if (fileInput) fileInput.value = '';
@@ -3548,49 +3706,52 @@ function setupRubricModule() {
     });
   }
 
-  // 3. Generate Rubric Button
+  // 3. Generate Multi-Instrument Rubric Button (1 Single API Request, fast mode)
   const generateRubricBtn = document.getElementById('btn-generate-rubric');
   if (generateRubricBtn) {
     generateRubricBtn.addEventListener('click', async () => {
-      if (!rubricState.extractedText || rubricState.extractedText.length < 100) {
+      if (!rubricState.extraction || rubricState.extraction.rawTextLength < 100) {
         showToast('กรุณาอัปโหลดไฟล์แผนการสอน (.docx) ที่มีเนื้อหาก่อนสร้างเกณฑ์รูบริก', 'info');
         return;
       }
 
-      if (rubricState.isGenerating) return;
+      if (rubricState.isGenerating || rubricState.isRefining) return;
       rubricState.isGenerating = true;
       const startTime = Date.now();
       window.addEventListener('beforeunload', handleBeforeUnload);
 
       startStopwatch(
-        'กำลังวิเคราะห์แผนการสอนและสังเคราะห์เกณฑ์การประเมิน...',
+        'กำลังวิเคราะห์เครื่องมือวัดผลและสร้างเกณฑ์รูบริกแยกตามแบบประเมิน...',
         [
-          'อ่านและถอดบทเรียนจากแผนการสอน',
-          'วิเคราะห์จุดประสงค์ K-P-A และกิจกรรมการเรียนรู้',
-          'สังเคราะห์เกณฑ์ระดับคุณภาพ (Descriptors)',
-          'จัดทำตารางเกณฑ์รูบริกสกอร์ตามมาตรฐาน'
+          rubricState.extraction.detectionMode === 'section_9'
+            ? 'สกัดตารางหัวข้อ 9. การวัดผลประเมินผลจากแผนการสอน'
+            : 'วิเคราะห์จุดประสงค์ K-P-A และกิจกรรมการเรียนรู้ทั้งแผน',
+          'แยกเครื่องมือการวัดผลแต่ละชิ้นให้ครบทั้ง K, P, A',
+          'สังเคราะห์ประเด็นย่อยและคำอธิบายระดับคุณภาพ (Descriptors)',
+          'จัดรูปเล่มตารางมาตรฐานราชการแยก 1 หน้าต่อ 1 แบบประเมิน',
         ]
       );
 
       try {
-        const prompt = buildRubricPrompt(rubricState.extractedText, rubricState.levelCount);
-        const systemInstruction = buildRubricSystemInstruction();
-        const result = await callGemini(prompt, systemInstruction, 4096, 'fast');
+        const prompt = buildMultiRubricPrompt(rubricState.extraction, rubricState.levelCount);
+        const systemInstruction = buildMultiRubricSystemInstruction();
+        const result = await callGemini(prompt, systemInstruction, 8192, 'fast');
 
-        let rubricData: RubricData;
+        let multiData: MultiRubricData;
         if (result && result.text) {
-          const parsed = parseRubricResponse(result.text, rubricState.levelCount);
-          if (parsed) {
-            rubricData = parsed;
-          } else {
-            rubricData = generateStandardRubric(rubricState.extractedText, rubricState.levelCount);
-          }
+          const parsed = parseMultiRubricResponse(result.text, rubricState.levelCount, {
+            lessonTopic: rubricState.extraction.lessonTopic,
+            gradeLevel: rubricState.extraction.gradeLevel,
+            detectionSource: rubricState.extraction.detectionMode,
+          });
+          multiData = parsed || generateStandardMultiRubric(rubricState.extraction, rubricState.levelCount);
         } else {
-          rubricData = generateStandardRubric(rubricState.extractedText, rubricState.levelCount);
+          multiData = generateStandardMultiRubric(rubricState.extraction, rubricState.levelCount);
         }
 
-        rubricState.rubricData = rubricData;
-        renderRubricPreview(rubricData);
+        rubricState.rubricData = multiData;
+        rubricState.previousRubricData = null;
+        renderRubricPreview(multiData);
 
         const previewSection = document.getElementById('rubric-preview-section');
         if (previewSection) {
@@ -3601,16 +3762,16 @@ function setupRubricModule() {
         const durationSeconds = (Date.now() - startTime) / 1000;
         sendTelemetry({
           subject_id: 'rubric_assessment',
-          grade_level: `${rubricState.levelCount}_levels`,
+          grade_level: `${rubricState.levelCount}_levels_${multiData.rubrics.length}_tables`,
           generation_mode: 'rubric',
           key_type: result?.keyType || (isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared'),
           resolved_model: result?.resolvedModel || 'gemini',
           duration_seconds: durationSeconds,
         });
 
-        showToast('สร้างเกณฑ์รูบริกสกอร์สำเร็จ!', 'success');
+        showToast(`สร้างเกณฑ์รูบริกสำเร็จ (${multiData.rubrics.length} แบบประเมิน)!`, 'success');
       } catch (err: any) {
-        console.error('Error generating rubric:', err);
+        console.error('Error generating multi-instrument rubric:', err);
         showToast('เกิดข้อผิดพลาดในการสร้างรูบริก: ' + (err?.message || 'กรุณาลองใหม่อีกครั้ง'), 'error');
       } finally {
         rubricState.isGenerating = false;
@@ -3620,54 +3781,180 @@ function setupRubricModule() {
     });
   }
 
-  // 4. Copy Rubric Button
-  const copyRubricBtn = document.getElementById('btn-copy-rubric');
-  if (copyRubricBtn) {
-    copyRubricBtn.addEventListener('click', async () => {
+  // 3.1 Single-Table Copy Event Delegation inside #rubric-cards-container
+  const cardsContainer = document.getElementById('rubric-cards-container');
+  cardsContainer?.addEventListener('click', async e => {
+    const target = e.target as HTMLElement;
+    const btn = target.closest<HTMLElement>('[data-copy-single-rubric]');
+    if (!btn) return;
+    if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+      document.activeElement.blur();
+    }
+    const idx = parseInt(btn.dataset.copySingleRubric || '-1', 10);
+    const data = getRubricDataFromDOM();
+    const rubric = data.rubrics[idx];
+    if (!rubric) return;
+
+    const ok = await copySingleRubricTableToClipboard(rubric, data);
+    if (ok) {
+      showToast(`คัดลอก "${rubric.instrumentName}" เรียบร้อยแล้ว (วางลง Word ได้ทันที)`, 'success');
+    } else {
+      showToast('ไม่สามารถคัดลอกลง Clipboard ได้', 'error');
+    }
+  });
+
+  // 3.2 Rubric AI Refine Bar (Single-Call fast mode + 1-Step Undo)
+  const refineBtn = document.getElementById('btn-rubric-refine') as HTMLButtonElement | null;
+  const refineLabel = document.getElementById('btn-rubric-refine-label');
+  const refineInput = document.getElementById('rubric-refine-input') as HTMLTextAreaElement | null;
+  const undoBtn = document.getElementById('btn-rubric-undo') as HTMLButtonElement | null;
+
+  refineBtn?.addEventListener('click', async () => {
+    if (rubricState.isRefining || rubricState.isGenerating) return;
+    const instruction = (refineInput?.value || '').trim();
+    if (!instruction) {
+      showToast('กรุณาพิมพ์คำสั่งที่ต้องการให้ AI ปรับแก้เกณฑ์รูบริก', 'info');
+      refineInput?.focus();
+      return;
+    }
+    if (!rubricState.rubricData) {
+      showToast('ยังไม่มีเกณฑ์รูบริกให้ปรับแก้ กรุณาสร้างเกณฑ์ก่อน', 'info');
+      return;
+    }
+
+    // Step 1: Sync DOM -> State ก่อนยิง API เพื่อไม่ให้คำที่ครูแก้เองสูญหาย
+    if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+      document.activeElement.blur();
+    }
+    const currentData = getRubricDataFromDOM();
+
+    // Step 2: Save Undo Snapshot (Deep Clone)
+    const snapshotBeforeRefine = deepClone(currentData);
+
+    rubricState.isRefining = true;
+    if (refineBtn) refineBtn.disabled = true;
+    if (refineInput) refineInput.disabled = true;
+
+    let elapsed = 0;
+    const updateRefineLoading = () => {
+      if (refineLabel) refineLabel.textContent = `กำลังปรับแก้... (${elapsed} วิ)`;
+    };
+    updateRefineLoading();
+    const timer = window.setInterval(() => {
+      elapsed += 1;
+      updateRefineLoading();
+    }, 1000);
+
+    try {
+      // Step 3: Single-Call Refine (ส่งเฉพาะ currentData JSON ล่าสุด + instruction โหมด fast)
+      const prompt = buildRubricRefinePrompt(currentData, instruction);
+      const systemInstruction = buildRubricRefineSystemInstruction();
+      const result = await callGemini(prompt, systemInstruction, 8192, 'fast');
+
+      const parsed = result?.text
+        ? parseMultiRubricResponse(
+            result.text,
+            currentData.levelCount,
+            {
+              lessonTopic: currentData.lessonTopic,
+              gradeLevel: currentData.gradeLevel,
+              detectionSource: currentData.detectionSource,
+            },
+            true // อนุญาตให้เปลี่ยนระดับคะแนนได้เมื่อผู้ใช้สั่งโดยตรง
+          )
+        : null;
+
+      if (!parsed) {
+        showToast('AI ตอบกลับในรูปแบบที่ไม่สมบูรณ์ กรุณาลองสั่งปรับแก้อีกครั้ง', 'error');
+        return;
+      }
+
+      // Step 4 & 5: บันทึก Undo Snapshot, อัปเดต State & Re-render
+      rubricState.previousRubricData = snapshotBeforeRefine;
+      rubricState.rubricData = parsed;
+      if (parsed.levelCount !== rubricState.levelCount) {
+        syncRubricLevelCardsUI(parsed.levelCount);
+      }
+      renderRubricPreview(parsed);
+      if (refineInput) refineInput.value = '';
+      showToast(`ปรับแก้เกณฑ์รูบริกเรียบร้อยแล้ว (${parsed.rubrics.length} แบบประเมิน)`, 'success');
+    } catch (err: any) {
+      console.error('Error refining rubric:', err);
+      showToast('เกิดข้อผิดพลาดในการปรับแก้รูบริก: ' + (err?.message || 'กรุณาลองใหม่อีกครั้ง'), 'error');
+    } finally {
+      window.clearInterval(timer);
+      rubricState.isRefining = false;
+      if (refineBtn) refineBtn.disabled = false;
+      if (refineInput) refineInput.disabled = false;
+      if (refineLabel) refineLabel.textContent = 'สั่ง AI ปรับแก้';
+      updateRubricUndoButtonVisibility();
+    }
+  });
+
+  undoBtn?.addEventListener('click', () => {
+    if (!rubricState.previousRubricData || rubricState.isRefining) return;
+    const restored = deepClone(rubricState.previousRubricData);
+    rubricState.rubricData = restored;
+    rubricState.previousRubricData = null;
+    if (restored.levelCount !== rubricState.levelCount) {
+      syncRubricLevelCardsUI(restored.levelCount);
+    }
+    renderRubricPreview(restored);
+    showToast('ย้อนกลับไปยังเกณฑ์รูบริกก่อนหน้าเรียบร้อยแล้ว', 'info');
+  });
+
+  // 4. Copy All Rubric Tables (Top & Bottom Buttons)
+  const handleCopyAllRubrics = async () => {
+    if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+      document.activeElement.blur();
+    }
+    const data = getRubricDataFromDOM();
+    const success = await copyAllRubricTablesToClipboard(data);
+    if (success) {
+      showToast(`คัดลอกครบทั้ง ${data.rubrics.length} ตารางเรียบร้อย! สามารถกดวาง (Ctrl+V) ใน Word ได้ทันที`, 'success');
+      sendTelemetry({
+        subject_id: 'rubric_assessment',
+        grade_level: `${data.levelCount}_levels_${data.rubrics.length}_tables`,
+        generation_mode: 'rubric',
+        key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+        resolved_model: 'client_clipboard',
+        duration_seconds: 0,
+        export_action: 'copy_rubric',
+      });
+    } else {
+      showToast('ไม่สามารถคัดลอกลง Clipboard ได้', 'error');
+    }
+  };
+  document.getElementById('btn-copy-rubric')?.addEventListener('click', handleCopyAllRubrics);
+  document.getElementById('btn-copy-rubric-bottom')?.addEventListener('click', handleCopyAllRubrics);
+
+  // 5. Download Single Word (.docx) with Page Break Per Table (Top & Bottom Buttons)
+  const handleExportAllRubricsDocx = async () => {
+    if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+      document.activeElement.blur();
+    }
+    try {
       const data = getRubricDataFromDOM();
-      const success = await copyRubricToClipboard(data);
-      if (success) {
-        showToast('คัดลอกตารางรูบริกลง Clipboard เรียบร้อย! สามารถกด Paste ใน Word ได้ทันที', 'success');
-        sendTelemetry({
-          subject_id: 'rubric_assessment',
-          grade_level: `${rubricState.levelCount}_levels`,
-          generation_mode: 'rubric',
-          key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
-          resolved_model: 'client_clipboard',
-          duration_seconds: 0,
-          export_action: 'copy_rubric',
-        });
-      } else {
-        showToast('ไม่สามารถคัดลอกลง Clipboard ได้', 'error');
-      }
-    });
-  }
+      await exportMultiRubricToDocx(data);
+      showToast(`ส่งออกไฟล์ Word (.docx) ครบ ${data.rubrics.length} หน้าเรียบร้อยแล้ว`, 'success');
+      sendTelemetry({
+        subject_id: 'rubric_assessment',
+        grade_level: `${data.levelCount}_levels_${data.rubrics.length}_tables`,
+        generation_mode: 'rubric',
+        key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+        resolved_model: 'client_docx',
+        duration_seconds: 0,
+        export_action: 'export_rubric_docx',
+      });
+    } catch (err: any) {
+      console.error('Error exporting rubric docx:', err);
+      showToast('ไม่สามารถส่งออกไฟล์ Word ได้: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
+    }
+  };
+  document.getElementById('btn-export-rubric-docx')?.addEventListener('click', handleExportAllRubricsDocx);
+  document.getElementById('btn-export-rubric-docx-bottom')?.addEventListener('click', handleExportAllRubricsDocx);
 
-  // 5. Download Word (.docx) Button
-  const exportRubricDocxBtn = document.getElementById('btn-export-rubric-docx');
-  if (exportRubricDocxBtn) {
-    exportRubricDocxBtn.addEventListener('click', async () => {
-      try {
-        const data = getRubricDataFromDOM();
-        await exportRubricToDocx(data);
-        showToast('ส่งออกเอกสาร Word (.docx) เรียบร้อยแล้ว', 'success');
-        sendTelemetry({
-          subject_id: 'rubric_assessment',
-          grade_level: `${rubricState.levelCount}_levels`,
-          generation_mode: 'rubric',
-          key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
-          resolved_model: 'client_docx',
-          duration_seconds: 0,
-          export_action: 'export_rubric_docx',
-        });
-      } catch (err: any) {
-        console.error('Error exporting rubric docx:', err);
-        showToast('ไม่สามารถส่งออกไฟล์ Word ได้: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
-      }
-    });
-  }
-
-  // 5.1 Save Rubric to Vault Button
+  // 5.1 Save MultiRubricData to Vault Button
   const saveRubricVaultBtn = document.getElementById('btn-save-rubric-vault');
   if (saveRubricVaultBtn) {
     saveRubricVaultBtn.addEventListener('click', () => {
@@ -3675,14 +3962,16 @@ function setupRubricModule() {
         document.activeElement.blur();
       }
       const data = getRubricDataFromDOM();
+      const defaultTitle = `เกณฑ์รูบริก - ${data.lessonTopic || 'การประเมินการเรียนรู้'}`;
       void openSaveToVaultModal({
-        defaultTitle: data.title || 'เกณฑ์การประเมินการเรียนรู้ (Rubric Assessment)',
+        defaultTitle,
         docType: 'rubric',
         sourceMenuId: 'rubric',
         sourceMenuLabel: 'สร้างเกณฑ์รูบริกสกอร์',
         payload: data,
         summaryMeta: {
-          topic: data.title || undefined,
+          grade: data.gradeLevel || undefined,
+          topic: data.lessonTopic || undefined,
         },
       });
     });

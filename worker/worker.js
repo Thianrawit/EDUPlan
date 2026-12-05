@@ -49,6 +49,23 @@ const ADMIN_HASH = 'a2cb7058a9807fa56a6ec1ec1c05d76ad72a382e70c2a2b0d061ad184542
 const ADMIN_HASH_ALT = 'b88a654795e69623cdbecbf44950edf90ef247410a5555417d4cb94d1b09fea5';
 const ADMIN_HASHES = [ADMIN_HASH, ADMIN_HASH_ALT];
 
+// Google OAuth Stateless Refresh Whitelists (EduPlan Class)
+const ALLOWED_ORIGINS = [
+  'https://thianrawit.github.io',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+
+const ALLOWED_REDIRECT_URIS = [
+  'https://thianrawit.github.io/EDUPlan/classroom.html',
+  'http://localhost:5173/classroom.html',
+  'http://127.0.0.1:5173/classroom.html',
+];
+
+const GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const GOOGLE_OAUTH_USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
+const GOOGLE_OAUTH_REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
+
 /**
  * สุ่มสลับลำดับ Array (Fisher-Yates Shuffle)
  */
@@ -84,13 +101,139 @@ function isAuthorizedAdmin(request, body) {
   return false;
 }
 
+/**
+ * สร้าง CORS Headers เฉพาะ Route Google OAuth (จำกัดตาม ALLOWED_ORIGINS)
+ */
+function isAllowedOrigin(origin) {
+  return typeof origin === 'string' && ALLOWED_ORIGINS.includes(origin);
+}
+
+function authCorsHeaders(origin) {
+  const headers = {
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin',
+  };
+  if (isAllowedOrigin(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
+
+function authJsonResponse(payload, status, origin) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      ...authCorsHeaders(origin),
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function getMissingAuthSecrets(env) {
+  const missing = [];
+  if (!env.GOOGLE_CLIENT_ID || !String(env.GOOGLE_CLIENT_ID).trim()) missing.push('GOOGLE_CLIENT_ID');
+  if (!env.GOOGLE_CLIENT_SECRET || !String(env.GOOGLE_CLIENT_SECRET).trim()) missing.push('GOOGLE_CLIENT_SECRET');
+  if (!env.AUTH_ENC_SECRET || !String(env.AUTH_ENC_SECRET).trim()) missing.push('AUTH_ENC_SECRET');
+  return missing;
+}
+
+/**
+ * Web Crypto API Helpers — AES-256-GCM (Key 256-bit จาก SHA-256 ของ AUTH_ENC_SECRET, Random 12-byte IV, Base64Url iv.ciphertext)
+ */
+function bytesToBase64Url(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToBytes(str) {
+  if (typeof str !== 'string' || !str) {
+    throw new Error('Invalid Base64Url string');
+  }
+  const normalized = str.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+  const binary = atob(normalized + pad);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function deriveAuthAesKey(secret) {
+  const secretBytes = new TextEncoder().encode(String(secret));
+  const hashBuffer = await crypto.subtle.digest('SHA-256', secretBytes);
+  return crypto.subtle.importKey(
+    'raw',
+    hashBuffer,
+    { name: 'AES-GCM' },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptRefreshToken(plainToken, secret) {
+  const key = await deriveAuthAesKey(secret);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(plainToken);
+  const cipherBuffer = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    encoded
+  );
+  return `${bytesToBase64Url(iv)}.${bytesToBase64Url(new Uint8Array(cipherBuffer))}`;
+}
+
+async function decryptRefreshToken(encryptedToken, secret) {
+  if (typeof encryptedToken !== 'string') {
+    throw new Error('Encrypted token must be a string');
+  }
+  const parts = encryptedToken.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    throw new Error('Malformed encrypted token format');
+  }
+  const iv = base64UrlToBytes(parts[0]);
+  if (iv.length !== 12) {
+    throw new Error('Invalid AES-GCM IV length');
+  }
+  const cipherBytes = base64UrlToBytes(parts[1]);
+  if (cipherBytes.length < 16) {
+    throw new Error('Invalid AES-GCM ciphertext');
+  }
+  const key = await deriveAuthAesKey(secret);
+  const plainBuffer = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    cipherBytes
+  );
+  return new TextDecoder().decode(plainBuffer);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+    const requestOrigin = request.headers.get('Origin') || '';
 
     // 1. จัดการ CORS Preflight
     if (request.method === 'OPTIONS') {
+      if (path.startsWith('/api/auth/google/')) {
+        if (!isAllowedOrigin(requestOrigin)) {
+          return new Response(null, {
+            status: 403,
+            headers: authCorsHeaders(requestOrigin),
+          });
+        }
+        return new Response(null, {
+          status: 204,
+          headers: authCorsHeaders(requestOrigin),
+        });
+      }
       return new Response(null, {
         status: 204,
         headers: corsHeaders(),
@@ -205,6 +348,288 @@ export default {
           headers: { ...corsHeaders(), 'Content-Type': 'application/json' },
         }
       );
+    }
+
+    // ============================================================
+    // 2.5 GOOGLE OAUTH STATELESS REFRESH ENDPOINTS (EduPlan Class)
+    // ============================================================
+    if (path.startsWith('/api/auth/google/')) {
+      if (request.method !== 'POST') {
+        return authJsonResponse({ error: 'Method not allowed' }, 405, requestOrigin);
+      }
+
+      if (!isAllowedOrigin(requestOrigin)) {
+        return authJsonResponse({ error: 'Forbidden: Origin not allowed' }, 403, requestOrigin);
+      }
+
+      // Route 1: POST /api/auth/google/exchange
+      if (path === '/api/auth/google/exchange') {
+        let authBody;
+        try {
+          authBody = await request.json();
+        } catch {
+          return authJsonResponse({ error: 'Invalid JSON body' }, 400, requestOrigin);
+        }
+
+        const code = typeof authBody?.code === 'string' ? authBody.code.trim() : '';
+        const redirectUri = typeof authBody?.redirect_uri === 'string' ? authBody.redirect_uri.trim() : '';
+
+        if (!code) {
+          return authJsonResponse({ error: 'Missing authorization code' }, 400, requestOrigin);
+        }
+
+        let redirectOrigin = '';
+        try {
+          redirectOrigin = new URL(redirectUri).origin;
+        } catch {
+          redirectOrigin = '';
+        }
+
+        if (!ALLOWED_REDIRECT_URIS.includes(redirectUri) || redirectOrigin !== requestOrigin) {
+          return authJsonResponse({ error: 'Forbidden: redirect_uri not allowed' }, 403, requestOrigin);
+        }
+
+        const missingSecrets = getMissingAuthSecrets(env);
+        if (missingSecrets.length > 0) {
+          return authJsonResponse(
+            {
+              error: 'OAUTH_SERVER_MISCONFIGURED',
+              message: `Worker OAuth secrets not configured: ${missingSecrets.join(', ')}`,
+            },
+            500,
+            requestOrigin
+          );
+        }
+
+        const clientId = String(env.GOOGLE_CLIENT_ID).trim();
+        const clientSecret = String(env.GOOGLE_CLIENT_SECRET).trim();
+        const encSecret = String(env.AUTH_ENC_SECRET).trim();
+
+        const formParams = new URLSearchParams({
+          code,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        });
+
+        let tokenRes;
+        let tokenData = {};
+        try {
+          tokenRes = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: formParams.toString(),
+          });
+          tokenData = await tokenRes.json().catch(() => ({}));
+        } catch (err) {
+          return authJsonResponse(
+            { error: 'TOKEN_EXCHANGE_NETWORK_ERROR', message: err?.message || 'Failed to contact Google OAuth' },
+            502,
+            requestOrigin
+          );
+        }
+
+        if (!tokenRes.ok || !tokenData.access_token) {
+          const status = tokenRes.status >= 400 && tokenRes.status < 500 ? tokenRes.status : 502;
+          return authJsonResponse(
+            {
+              error: tokenData.error || 'TOKEN_EXCHANGE_FAILED',
+              error_description: tokenData.error_description || 'Google authorization code exchange failed',
+            },
+            status,
+            requestOrigin
+          );
+        }
+
+        let profileRes;
+        let profileData = {};
+        try {
+          profileRes = await fetch(GOOGLE_OAUTH_USERINFO_URL, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${tokenData.access_token}` },
+          });
+          profileData = await profileRes.json().catch(() => ({}));
+        } catch (err) {
+          return authJsonResponse(
+            { error: 'USERINFO_NETWORK_ERROR', message: err?.message || 'Failed to fetch user profile' },
+            502,
+            requestOrigin
+          );
+        }
+
+        if (!profileRes.ok || !profileData.email) {
+          return authJsonResponse(
+            { error: 'USERINFO_FETCH_FAILED', error_description: 'Failed to retrieve Google user profile' },
+            502,
+            requestOrigin
+          );
+        }
+
+        let encryptedRefreshToken = null;
+        if (typeof tokenData.refresh_token === 'string' && tokenData.refresh_token.trim()) {
+          encryptedRefreshToken = await encryptRefreshToken(tokenData.refresh_token.trim(), encSecret);
+        }
+
+        return authJsonResponse(
+          {
+            access_token: tokenData.access_token,
+            expires_in: Number(tokenData.expires_in) || 3600,
+            encrypted_refresh_token: encryptedRefreshToken,
+            scope: typeof tokenData.scope === 'string' ? tokenData.scope : '',
+            user: {
+              name: profileData.name || profileData.email || 'ผู้ใช้ Google',
+              email: profileData.email || '',
+              picture: profileData.picture || '',
+            },
+          },
+          200,
+          requestOrigin
+        );
+      }
+
+      // Route 2: POST /api/auth/google/refresh
+      if (path === '/api/auth/google/refresh') {
+        let authBody;
+        try {
+          authBody = await request.json();
+        } catch {
+          return authJsonResponse({ error: 'Invalid JSON body' }, 400, requestOrigin);
+        }
+
+        const missingSecrets = getMissingAuthSecrets(env);
+        if (missingSecrets.length > 0) {
+          return authJsonResponse(
+            {
+              error: 'OAUTH_SERVER_MISCONFIGURED',
+              message: `Worker OAuth secrets not configured: ${missingSecrets.join(', ')}`,
+            },
+            500,
+            requestOrigin
+          );
+        }
+
+        const encryptedRefreshToken =
+          typeof authBody?.encrypted_refresh_token === 'string' ? authBody.encrypted_refresh_token.trim() : '';
+        if (!encryptedRefreshToken) {
+          return authJsonResponse(
+            { error: 'REFRESH_REVOKED', error_description: 'Missing encrypted_refresh_token' },
+            401,
+            requestOrigin
+          );
+        }
+
+        const clientId = String(env.GOOGLE_CLIENT_ID).trim();
+        const clientSecret = String(env.GOOGLE_CLIENT_SECRET).trim();
+        const encSecret = String(env.AUTH_ENC_SECRET).trim();
+
+        let refreshToken;
+        try {
+          refreshToken = await decryptRefreshToken(encryptedRefreshToken, encSecret);
+          if (!refreshToken) throw new Error('Empty refresh token');
+        } catch {
+          return authJsonResponse(
+            { error: 'REFRESH_REVOKED', error_description: 'Invalid or corrupted encrypted refresh token' },
+            401,
+            requestOrigin
+          );
+        }
+
+        const formParams = new URLSearchParams({
+          refresh_token: refreshToken,
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'refresh_token',
+        });
+
+        let tokenRes;
+        let tokenData = {};
+        try {
+          tokenRes = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: formParams.toString(),
+          });
+          tokenData = await tokenRes.json().catch(() => ({}));
+        } catch (err) {
+          return authJsonResponse(
+            { error: 'TOKEN_REFRESH_NETWORK_ERROR', message: err?.message || 'Failed to contact Google OAuth' },
+            502,
+            requestOrigin
+          );
+        }
+
+        if (!tokenRes.ok || !tokenData.access_token) {
+          if (tokenData.error === 'invalid_grant') {
+            return authJsonResponse({ error: 'REFRESH_REVOKED' }, 401, requestOrigin);
+          }
+          const status = tokenRes.status >= 400 && tokenRes.status < 500 ? tokenRes.status : 502;
+          return authJsonResponse(
+            {
+              error: tokenData.error || 'TOKEN_REFRESH_FAILED',
+              error_description: tokenData.error_description || 'Google token refresh failed',
+            },
+            status,
+            requestOrigin
+          );
+        }
+
+        const responsePayload = {
+          access_token: tokenData.access_token,
+          expires_in: Number(tokenData.expires_in) || 3600,
+        };
+
+        if (typeof tokenData.refresh_token === 'string' && tokenData.refresh_token.trim()) {
+          responsePayload.encrypted_refresh_token = await encryptRefreshToken(
+            tokenData.refresh_token.trim(),
+            encSecret
+          );
+        }
+
+        return authJsonResponse(responsePayload, 200, requestOrigin);
+      }
+
+      // Route 3: POST /api/auth/google/revoke
+      if (path === '/api/auth/google/revoke') {
+        let authBody = {};
+        try {
+          authBody = await request.json();
+        } catch {
+          authBody = {};
+        }
+
+        const encSecret = env.AUTH_ENC_SECRET ? String(env.AUTH_ENC_SECRET).trim() : '';
+        const encryptedRefreshToken =
+          typeof authBody?.encrypted_refresh_token === 'string' ? authBody.encrypted_refresh_token.trim() : '';
+        const accessToken = typeof authBody?.access_token === 'string' ? authBody.access_token.trim() : '';
+
+        let tokenToRevoke = '';
+        if (encryptedRefreshToken && encSecret) {
+          try {
+            tokenToRevoke = await decryptRefreshToken(encryptedRefreshToken, encSecret);
+          } catch {
+            tokenToRevoke = '';
+          }
+        }
+        if (!tokenToRevoke && accessToken) {
+          tokenToRevoke = accessToken;
+        }
+
+        if (tokenToRevoke) {
+          try {
+            await fetch(`${GOOGLE_OAUTH_REVOKE_URL}?token=${encodeURIComponent(tokenToRevoke)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            });
+          } catch (err) {
+            console.warn('Google revoke warning:', err);
+          }
+        }
+
+        return authJsonResponse({ ok: true }, 200, requestOrigin);
+      }
+
+      return authJsonResponse({ error: 'Not found' }, 404, requestOrigin);
     }
 
     // ============================================================

@@ -4,7 +4,13 @@
 import './classroom.css';
 import { getAssignments, getClassroom, getSessions, getStudents, onDataChange } from './db';
 import { exportClassroomXlsx } from './excelService';
-import { getAuthState, initAuth, onAuthChange } from './googleAuth';
+import {
+  getAuthState,
+  handleOAuthCallbackIfPresent,
+  initAuth,
+  onAuthChange,
+  onAuthExpired,
+} from './googleAuth';
 import {
   fetchRoomCollaborators,
   fetchSharedClassrooms,
@@ -68,6 +74,20 @@ async function bootstrap(): Promise<void> {
   const topbarEl = document.getElementById('classroom-topbar');
   const appEl = document.getElementById('classroom-app');
   if (!topbarEl || !appEl) return;
+
+  // แสดงสถานะรอระหว่างแลก OAuth Authorization Code กับ Cloudflare Worker (ก่อนเรนเดอร์ UI)
+  if (new URLSearchParams(window.location.search).has('code')) {
+    appEl.innerHTML = `
+      <section class="cr-page">
+        <div class="cr-empty" style="text-align:center;">
+          <span class="cr-spinner" style="width:28px;height:28px;border-width:2.5px;color:var(--cr-primary);display:inline-block;"></span>
+          <p class="mt-3 font-semibold" style="color:var(--cr-ink);">กำลังยืนยันตัวตนกับ Google...</p>
+          <p class="cr-muted mt-1">โปรดรอสักครู่ ระบบกำลังเชื่อมต่อบัญชีและเตรียมข้อมูลห้องเรียนของคุณ</p>
+        </div>
+      </section>`;
+  }
+
+  const oauthCallback = await handleOAuthCallbackIfPresent();
 
   let route: RouteState = parseHash();
   let dirty = false;
@@ -182,7 +202,7 @@ async function bootstrap(): Promise<void> {
     const needsAutoPull =
       google &&
       authNow.signedIn &&
-      authNow.tokenValid &&
+      !authNow.needsReconnect &&
       Date.now() - (lastRoomPullAt.get(room.id) ?? 0) > ROOM_PULL_COOLDOWN_MS;
     const shouldSyncSheet = pullInFlight || needsAutoPull;
 
@@ -429,6 +449,18 @@ async function bootstrap(): Promise<void> {
 
   const auth = initAuth();
   mountTopBar(topbarEl);
+  onAuthExpired((msg) => {
+    toast(msg, 'warn', 6000);
+  });
+
+  if (oauthCallback.handled) {
+    if (oauthCallback.ok && oauthCallback.profile) {
+      toast(`เข้าสู่ระบบแล้ว: ${oauthCallback.profile.email}`, 'success');
+    } else if (oauthCallback.error) {
+      toast(oauthCallback.error, 'error', 6500);
+    }
+  }
+
   setTopBarBackHandler(() => ctx.goHub());
   setTopBarSyncHandler(async () => {
     if (route.view !== 'room' || !route.roomId) return false;
@@ -450,21 +482,25 @@ async function bootstrap(): Promise<void> {
     return true;
   });
 
-  if (auth.signedIn && auth.tokenValid) {
+  if (auth.signedIn && !auth.needsReconnect) {
     Promise.all([
       syncAppData().catch(() => 0),
       fetchSharedClassrooms().catch(() => []),
-    ]).then(([changed]) => {
-      if (changed > 0 && !dirty) void render();
+    ]).then(([changed, shared]) => {
+      if (oauthCallback.handled && oauthCallback.ok) {
+        if (changed > 0) toast(`ดึงข้อมูลห้องเรียนจาก Google Drive แล้ว (${changed} รายการ)`, 'info');
+        else if (shared.length) toast(`พบห้องเรียนที่ถูกเชิญ ${shared.length} ห้อง`, 'info');
+      }
+      if ((changed > 0 || shared.length > 0) && !dirty) void render();
     });
   }
 
   let prevSigned = auth.signedIn;
-  let prevTokenValid = auth.tokenValid;
+  let prevNeedsReconnect = auth.needsReconnect;
   onAuthChange((s) => {
-    if (s.signedIn !== prevSigned || s.tokenValid !== prevTokenValid) {
+    if (s.signedIn !== prevSigned || s.needsReconnect !== prevNeedsReconnect) {
       prevSigned = s.signedIn;
-      prevTokenValid = s.tokenValid;
+      prevNeedsReconnect = s.needsReconnect;
       if (!dirty) void render();
     }
   });

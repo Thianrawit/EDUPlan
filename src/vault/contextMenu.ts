@@ -8,7 +8,7 @@
  * ============================================================
  */
 
-import type { LessonPlanData, LongTermPlanData, RubricData } from '../types';
+import type { AnyRubricPayload, LessonPlanData, LongTermPlanData } from '../types';
 import { exportToDocx } from '../exporter';
 import { exportRubricToDocx } from '../rubricExporter';
 import { exportLongTermToDocx } from '../longTermExporter';
@@ -161,7 +161,7 @@ export async function downloadVaultFileAsDocx(file: VaultFile): Promise<void> {
     if (file.docType === 'lesson_plan') {
       await exportToDocx(file.payload as LessonPlanData, file.title);
     } else if (file.docType === 'rubric') {
-      await exportRubricToDocx(file.payload as RubricData, file.title);
+      await exportRubricToDocx(file.payload as AnyRubricPayload, file.title);
     } else {
       await exportLongTermToDocx(file.payload as LongTermPlanData, file.title);
     }
