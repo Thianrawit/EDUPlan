@@ -10,7 +10,7 @@
  */
 
 import Dexie, { type Table } from 'dexie';
-import { callGeminiByokFastOnly } from './gemini';
+import { callGeminiByokFastOnly, getByokConfig } from './gemini';
 import {
   buildSystemInstruction,
   buildLessonPlanPrompt,
@@ -18,7 +18,11 @@ import {
   type LessonPlanInput,
 } from './templates';
 import type { Indicator } from './curriculum';
-import { type CourseStructureBatchJob, type ExtractedPlanItem } from './structureParser';
+import {
+  normalizeUnitHoursValue,
+  type CourseStructureBatchJob,
+  type ExtractedPlanItem,
+} from './structureParser';
 import { exportBatchPlansAsZip, syncPlanHeaderWithJob } from './batchExporter';
 
 // ============================================================
@@ -262,15 +266,16 @@ function buildLessonPlanInputFromItem(
     extraContextParts.push(`วิธีการวัดและประเมินผลที่ระบุในโครงสร้างรายวิชา:\n${item.evaluation_method}`);
   }
 
-  const courseDisplay = [job.courseCode?.trim(), job.courseName?.trim()].filter(Boolean).join(' ');
   const isEc = /^(?:อ\.|อนุบาล|ปฐมวัย)/i.test(job.grade.trim());
 
   return {
     planName: `แผนการจัดการเรียนรู้ที่ ${item.planNumber} เรื่อง ${item.topic}`,
     gradeLevel: job.grade || 'ม.2',
     subject: job.subjectGroup || 'วิทยาศาสตร์และเทคโนโลยี',
-    subjectName: courseDisplay || job.courseName || 'รายวิชา',
+    courseCode: job.courseCode?.trim() || '',
+    subjectName: job.courseName?.trim() || 'รายวิชา',
     unit: item.unit || 'หน่วยการเรียนรู้',
+    unitHours: normalizeUnitHoursValue(item.unitHours),
     topic: item.topic,
     durationMinutes: Math.max(1, item.hours) * 60,
     durationText: `${Math.max(1, item.hours)} ชั่วโมง`,
@@ -312,6 +317,12 @@ export async function startBatchGeneration(
   job: CourseStructureBatchJob,
   specificPlanIds?: string[]
 ): Promise<void> {
+  const byok = getByokConfig();
+  if (!byok.enabled || !byok.apiKey) {
+    toastCallback?.('ต้องเปิดใช้งาน Gemini API Key ส่วนตัว (BYOK) ก่อนสร้างแผนแบบชุด', 'error');
+    return;
+  }
+
   activeJob = job;
   floatingBarHiddenManual = false;
 

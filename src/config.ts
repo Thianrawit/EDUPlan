@@ -98,8 +98,9 @@ export function isValidAdminHash(hash: string): boolean {
 
 /** LocalStorage keys */
 export const STORAGE_KEYS = {
-  BYOK_KEY: 'eduplan_user_api_key',
-  BYOK_ENABLED: 'eduplan_use_byok',
+  BYOK_KEY: 'EDUPLAN_BYOK_API_KEY',
+  BYOK_ENABLED: 'EDUPLAN_BYOK_ENABLED',
+  BYOK_VERIFIED: 'EDUPLAN_BYOK_VERIFIED',
   USER_BYOK_TIERS: 'eduplan_user_byok_tiers',
   BYOK_FAST_MODEL: 'eduplan_byok_fast_model',
   BYOK_PRECISION_MODEL: 'eduplan_byok_precision_model',

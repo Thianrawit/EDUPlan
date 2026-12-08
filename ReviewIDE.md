@@ -1,3 +1,152 @@
+# บันทึกการปรับปรุงการจับ "ชื่อหน่วยการเรียนรู้" และ "ชั่วโมงต่อหน่วย" แบบ 2 ลำดับความสำคัญ (ReviewIDE.md)
+**EduPlan AI — Two-Tier Priority Unit & Unit Hours Extractor (EDUPLAN Standard -> General Fallback) + Smart Matching**
+- วันที่และเวลา: 2026-12-09 00:05 (UTC+7)
+- อ้างอิงสเปค: `eduplan_ai_master_prompts.md`
+
+## 1. รายการไฟล์ที่แก้ไข (ตรงขอบเขต 100% — ไม่แตะ `public/data/curriculum.json`, `public/templates/Template_EDUPlan.docx`, `worker/*`, `src/classroom/*`)
+1. **`src/structureParser.ts`**
+   - สร้างโครงสร้าง `UnitCatalogItem` / `UnitCatalogExtractionResult` และฟังก์ชันกลาง `extractUnitCatalogFromDom(doc, excludeTable)` แบบ **Two-Tier Priority**:
+     - **ลำดับที่ 1 (`eduplan-standard`):** ตรวจจับตารางโครงสร้างหน่วย 6 คอลัมน์ของเว็บ EDUPLAN (`หน่วยที่ | ชื่อหน่วยการเรียนรู้ | สาระสำคัญ / สาระการเรียนรู้ | มาตรฐาน / ตัวชี้วัด | เวลา (ชม.) | คะแนน`) เป็นอันดับแรก ข้ามแถวที่ไม่ใช่หน่วยการเรียนรู้ (`colspan >= 4`, `ปฐมนิเทศ`, `การเข้าชั้นเรียน...`, `จิตพิสัย`, `สอบกลางภาค`, `สอบปลายภาค`, `รวม`) และทำความสะอาดค่า `unitHours` ให้เหลือเฉพาะตัวเลข (ว่าง/`-` ถือว่าไม่มีค่า)
+     - **ลำดับที่ 2 (`general-fallback`):** เมื่อไม่พบตาราง EDUPLAN สแกนตารางโครงสร้างทั่วไปที่มีหัวคอลัมน์ `ชื่อหน่วยการเรียนรู้` / `หน่วยการเรียนรู้` / `ชื่อหน่วย` / `หน่วยที่` คู่กับ `ชั่วโมงต่อหน่วย` / `เวลา (ชม.)` / `เวลาเรียน (ชม.)` / `จำนวนชั่วโมงต่อหน่วย` / `เวลา (ชั่วโมง)` รวมถึงสแกนข้อความและตาราง Key-Value ในเอกสารแบบ Zero-Token
+   - สร้างและ Export `isSpecialNonUnitPlan()`, `formatCanonicalUnitLabel()`, และระบบ **Smart Matching 3 ระดับ** (`matchPlanToUnitCatalog`):
+     1. ตรงกับเลขหน่วยที่ระบุชัดเจน (`หน่วยที่ X` / `หน่วยการเรียนรู้ที่ X` โดยไม่สับสนกับ `แผนที่ X`)
+     2. ตรงกับ `unitName` แบบตรงตัวหรือ Substring (Normalize คำนำหน้า/ช่องว่างก่อนเทียบ)
+     3. เทียบความคล้ายคลึงของคำสำคัญ (`Intl.Segmenter('th')` Keyword Overlap + 4-gram + รหัสตัวชี้วัด Tie-breaker) ระหว่างชื่อแผน/เรื่อง/สาระสำคัญ กับ `unitName` และ `coreConcept` พร้อม Fallback แถวคั่นกลุ่มแผน (`sectionBannerTitle`) สำหรับสัปดาห์ต่อเนื่องในหน่วยเดียวกัน
+   - ปรับ `splitUnitAndTopic()` และ `tryParseStandardTemplateDom()` (Export เพื่อทดสอบได้ตรง) ไม่ให้แผนพิเศษ (`ปฐมนิเทศ`, `สอบกลางภาค`, `สอบปลายภาค`) ดึงหน่วยก่อนหน้ามาปน และล็อก `unitHours = "......"` เสมอ รวมถึงรีเซ็ต `lastKnownUnit` เมื่อขึ้นแถวคั่นแผนใหม่
+   - อัปเกรด `parseWithAiFallback()` (Prompt + System Instruction + DOM UnitCatalog Post-Enrichment) ให้สกัด `unit` และ `unitHours` จากคำสำคัญของเอกสารภายนอกและคืน `""` -> `"......"` หากไม่พบหรือเป็นแผนพิเศษ
+2. **`src/batchStructureView.ts`**
+   - อัปเกรดการ์ดแผนใน `buildPlanCardHtml()` ให้แสดงทั้งป้าย `ชั่วโมงต่อหน่วย: [X] ชม.` แยกชัดเจนจากชั่วโมงต่อแผน และแสดง `หน่วยการเรียนรู้ที่ ...` เต็มพร้อม `title` Tooltip
+   - ใน Inspector Modal (`applyChangesToPlan`) เมื่อครูแก้ไข `unit` / `unitHours` บนแผนที่เจนเสร็จแล้ว ให้เรียก `syncPlanHeaderWithJob` อัปเดต `plan.generatedPlan` ทันทีไม่ให้ค้างค่าเก่า
+3. **`src/batchQueue.ts` & `src/batchExporter.ts`**
+   - ส่งต่อ `plan.unit` -> `LessonPlanData.unit` และทำความสะอาด `plan.unitHours` ผ่าน `normalizeUnitHoursValue()` (`"7"` หรือ `"......"`) ทั้งตอนสร้างแผน (`buildLessonPlanInputFromItem`) และตอนซิงก์หัวแผนก่อนพรีวิว/ส่งออก (`syncPlanHeaderWithJob`)
+4. **`src/exporter.ts`**
+   - เสริม Regex ใน `getHeaderDisplayValues()` แถวที่ 3 (และแถวที่ 4) ให้ตัดคำนำหน้า `หน่วย(?:การเรียนรู้)?(?:ที่)?` ซ้ำหลายชั้น และคำลงท้าย `ชั่วโมง` / `ชม.` ซ้ำหลายชั้น ป้องกันกรณี `หน่วยการเรียนรู้ที่ หน่วยการเรียนรู้ที่ 1 ...` หรือ `จำนวน 7 ชั่วโมง ชั่วโมง` ได้ 100%
+
+## 2. ผลการตรวจสอบ (Verification)
+- **TypeScript & Production Build:** `npx.cmd tsc --noEmit` + `npm.cmd run build` (`tsc && vite build`) ผ่าน 100% (Exit Code 0, 431 modules transformed)
+- **End-to-End Real DOCX -> Mammoth -> Parser Test (`test_unit_catalog_two_tier.ts`):** ผ่าน 100%
+  - สร้างไฟล์ `.docx` จริงจาก `exportLongTermToDocx()` (หน่วยที่ 1–4 ชั่วโมง `2, 2, 7, 7` + ปฐมนิเทศ + สัปดาห์ต่อเนื่องไม่มี Banner + สอบปลายภาค) แปลงด้วย `mammoth.convertToHtml()` แล้วป้อนเข้า `tryParseStandardTemplateDom()` (Zero-Token): จับ Tier 1 `eduplan-standard` แม่นยำทุกแผน, ปฐมนิเทศและสอบปลายภาคเป็น `......` ไม่ติดหน่วยที่ 4
+  - ทดสอบ Smart Matching ครบทั้ง 3 ระดับ (`unit-number`, `exact-name`, `keyword-overlap`) + แผนพิเศษ + หน่วยที่ไม่มีชั่วโมง
+  - ทดสอบ Tier 2 `general-fallback` ทั้งตารางภายนอก (`ชื่อหน่วยการเรียนรู้` + `ชั่วโมงต่อหน่วย`) และข้อความ/Key-Value ภายนอก
+  - ทดสอบ `getHeaderDisplayValues()` และ `syncPlanHeaderWithJob()` ยืนยันแถวที่ 3 ไม่ซ้ำคำ `หน่วยการเรียนรู้ที่` หรือ `ชั่วโมง`
+- **Regression & Boundary Check:** รัน `test_section9_evaluation.cjs` ผ่าน 100% และ `git diff --name-only -- public/data/curriculum.json public/templates/Template_EDUPlan.docx worker/ src/classroom/` ว่างเปล่า (0 ไฟล์ต้องห้ามถูกแตะ)
+
+---
+
+# บันทึกการปรับปรุงข้อ 9 "การวัดผลประเมินผล" — ล็อก 3 แถว (K, P, A) ด้านละ 1 เครื่องมือวัด + รองรับเครื่องมือร่วม K/P (ReviewIDE.md)
+**EduPlan AI — Section 9 Evaluation Table Upgrade (`STRICT_EVALUATION_TABLE_RULES`, `normalizeEvaluationRows`, Multiline `.docx` / HTML / A4 Preview)**
+- วันที่และเวลา: 2026-12-08 23:38 (UTC+7)
+- อ้างอิงสเปค: `eduplan_ai_master_prompts.md`
+
+## 1. รายการไฟล์ที่แก้ไข (ตรงขอบเขต 100% — ไม่แตะ `public/data/curriculum.json`, `public/templates/Template_EDUPlan.docx`, `worker/*`, `src/classroom/*`)
+1. **`src/templates.ts`**
+   - สร้างและ Export Shared Prompt Constant `STRICT_EVALUATION_TABLE_RULES` ล็อกตารางข้อ 9 (`evaluation_rows`) เป็น **3 แถวพอดีเสมอ** (ด้านความรู้ K, ด้านทักษะและกระบวนการ P, ด้านคุณลักษณะอันพึงประสงค์ A) ด้านละ 1 วิธีการวัด + 1 เครื่องมือวัด + 1 เกณฑ์การวัด โดยรวมจุดประสงค์หลายข้อของด้านเดียวกันขึ้นบรรทัดใหม่ (`\n`) ตรงกับข้อ 4 พร้อมตัวอย่าง Few-Shot ครบทั้ง 2 กรณี (กรณีที่ 1: K & P ใช้เครื่องมือ/วิธีวัดข้อความเดียวกันเป๊ะเพื่อให้ระบบ Rubric ยุบรวมอัตโนมัติ และกรณีที่ 2: แยก 3 เครื่องมือชัดเจน)
+   - แทรก `STRICT_EVALUATION_TABLE_RULES` ใน `buildSystemInstruction()` และ `buildLessonPlanPrompt()` ครอบคลุมทุกโหมดสร้างแผน (`fast`, `precision`, `refinePlan`, และ `batchQueue.ts`) พร้อมอัปเดต JSON Schema ตัวอย่างและข้อบังคับข้อ 1
+   - สร้างและ Export ตัวกรองกันหลุดฝั่ง Client `normalizeEvaluationRows(rows, fallbackObjectives?)` สำหรับตรวจจับด้านจาก `(K)/(P)/(A)` หรือชื่อด้าน แล้วยุบรวมแถวที่ AI แตกเกิน 3 แถวกลับเป็น 3 แถวมาตรฐาน (K, P, A) พร้อม Deduplicate บรรทัดจุดประสงค์และเชื่อมใช้ใน `parseLessonPlanResponse()` และ `buildDefaultEvaluationRows()`
+2. **`src/exporter.ts`**
+   - นำเข้าและ Re-export `normalizeEvaluationRows` จาก `./templates`
+   - เพิ่ม `createTableCellParagraphs()` ใช้ `createThaiTextRun` + `cleanThaiText` และปรับ `createEvaluationDocxTable()` ให้ผ่าน `normalizeEvaluationRows` และแตกจุดประสงค์หลายบรรทัด (`\n`) เป็น `Paragraph` ย่อยภายใน `TableCell` เดียวกันทุกบรรทัด
+   - เพิ่ม `formatCellMultilineHtml()` และปรับ `buildEvaluationHtmlTable()`, `buildFullPlanPlainText()` และ `getSectionCopyContent(9, data)` ให้แสดงครบ 3 แถว (K, P, A) พร้อมขึ้นบรรทัดใหม่สวยงามไม่ติดเป็นบรรทัดเดียว
+3. **`src/main.ts`, `src/batchStructureView.ts`, `src/vault/vaultViewer.ts`**
+   - นำเข้า `normalizeEvaluationRows` มาใช้กับตารางข้อ 9 ในหน้าพรีวิวกระดาษ A4 ทุกจุด (หน้าสร้างแผนหลัก, Batch A4 Preview Modal, และ Vault A4 Viewer)
+   - แสดงผลหลายบรรทัดด้วย `<br/>` + `whitespace-pre-wrap` และแยกหัวด้าน (`r.dimension`) ออกจากกล่อง `contenteditable` ของ `r.objective` ใน `main.ts` และ `batchStructureView.ts` เพื่อกันบั๊กชื่อด้านซ้ำตอนแก้ไขสด
+
+## 2. ผลการตรวจสอบ (Verification)
+- **TypeScript & Production Build:** `npx.cmd tsc --noEmit` + `npm.cmd run build` (`tsc && vite build`) ผ่าน 100% (Exit Code 0, 431 modules transformed)
+- **Automated Real-Code & DOCX XML Tests (`test_section9_evaluation.ts`):** ผ่านครบ 100%
+  - ยืนยัน `STRICT_EVALUATION_TABLE_RULES` ถูกแทรกใน `buildSystemInstruction()` และ `buildLessonPlanPrompt()` ครบทั้ง 2 กรณีตัวอย่าง
+  - ยืนยัน `normalizeEvaluationRows` ยุบข้อมูลที่แตก 7 แถว (K=2, P=2, A=3) กลับเหลือ 3 แถว (K, P, A) และคงจุดประสงค์ครบทุกบรรทัด
+  - ยืนยันกรณี K & P ใช้เครื่องมือ/วิธีวัดเดียวกัน (`parseLessonPlanResponse`) คงข้อความตรงกันทั้ง 2 แถวครบถ้วน
+  - ยืนยัน `getSectionCopyContent(9, data)` และ `buildFullPlanHtml` มีตาราง 4 แถว (1 หัวตาราง + 3 แถว K/P/A) และเซลล์ K มี `<p>` ย่อย 3 แท็ก (ชื่อด้าน + จุดประสงค์ 2 บรรทัด)
+  - แกะไฟล์ `.docx` จริง (`word/document.xml` ผ่าน `PizZip`) ยืนยันตารางข้อ 9 มี 4 `<w:tr>` (1 หัวตาราง + 3 แถว K/P/A), ฟอนต์ `TH SarabunPSK`, และเซลล์ K มี 3 `<w:p>` ย่อยตามบรรทัดจุดประสงค์
+- **Boundary Check:** `git diff --name-only -- public/data/curriculum.json public/templates/Template_EDUPlan.docx worker/ src/classroom/` ว่างเปล่า (0 ไฟล์ถูกแตะ)
+
+---
+
+# บันทึกการแก้ไขจัดวาง Label ช่อง "จำนวนชั่วโมงต่อหน่วยการเรียนรู้" (ReviewIDE.md)
+- วันที่และเวลา: 2026-12-08 21:29 (UTC+7)
+- **ไฟล์ที่แก้ไข:** `index.html`
+  - หน้า Wizard Step 1 (`#step-panel-1`): ขยายคอนเทนเนอร์เป็น `max-w-2xl`, ปรับ Grid เป็น `sm:col-span-7` (ชื่อหน่วยการเรียนรู้) + `sm:col-span-5` (จำนวนชั่วโมงต่อหน่วยการเรียนรู้), ใส่ `items-end` และ `whitespace-nowrap` บน Label เพื่อป้องกันคำว่า `"รู้"` ตกบรรทัดและให้กล่องอินพุต 2 ช่องเสมอกันพอดี
+  - หน้า All-in-One (`#allinone-section`): ใส่ `items-end` และ `whitespace-nowrap` บน Label `ชื่อหน่วยการเรียนรู้` และ `จำนวนชั่วโมงต่อหน่วยการเรียนรู้` เพื่อจัดแนวเสมอกันทุกขนาดหน้าจอ
+- **ผลการตรวจ:** `npm.cmd run build` ผ่าน 100%
+
+---
+
+# บันทึกการปรับปรุงหัวแผนจัดการเรียนรู้ใหม่ + ข้อ 4 จุดประสงค์การเรียนรู้ + ชั่วโมงต่อหน่วย + ไอคอนปุ่มล้างคีย์ Vector SVG (ReviewIDE.md)
+**EduPlan AI — Header Layout (`หัวแผนจัดการเรียนรู้_2.docx`), Combined Section 4 Objectives, Unit Hours Extraction & Trash2 SVG**
+- วันที่และเวลา: 2026-12-08 15:38 (UTC+7)
+- อ้างอิงสเปค: `eduplan_ai_master_prompts.md`
+
+## 1. รายการไฟล์ที่แก้ไข (ตรงขอบเขต 100% — ไม่แตะ `public/data/curriculum.json`, `public/templates/Template_EDUPlan.docx`, `worker/*`, `src/classroom/*`)
+1. **`src/types.ts`**
+   - เพิ่มฟิลด์ `course_code?: string`, `subject_group?: string`, และ `unit_hours?: string` ใน `LessonPlanData` โดยคงฟิลด์เดิมทั้งหมดครบ 100%
+2. **`src/exporter.ts`**
+   - นำเข้า `THAI_FONT`, `THAI_LANG`, `cleanThaiText`, `createThaiTextRun` จาก `src/longTermExporter.ts` มาใช้กับการสร้างข้อความหัวแผนและเอกสาร `.docx`
+   - **ข้อ 4 จุดประสงค์การเรียนรู้:**
+     - สร้างและ Export Helper กลาง `formatCombinedLearningObjectives(data)` รวมจุดประสงค์ K -> P -> A เรียงเลขข้อต่อเนื่อง `1.`, `2.`, `3.` พร้อมต่อท้าย `(K)`, `(P)`, `(A)` โดยตัดเลขข้อ/bullet/ป้ายด้านเดิมและป้องกันวงเล็บซ้ำ (เช่น `(K) (K)`)
+     - สร้างและ Export `parseCombinedLearningObjectivesToKpa(rawText)` สำหรับซิงก์ค่าที่ครูแก้ไขสดบนกระดาษ A4 (`contenteditable`) กลับเข้า `k_objective` / `p_objective` / `a_objective`
+     - เปลี่ยนหัวข้อเป็น **`4. จุดประสงค์การเรียนรู้`** (ไม่แยกหัวข้อย่อยตามด้าน) ครบทั้ง `.docx` (`generateLessonPlanDocxBlob` + Alias `buildLessonPlanDocxBlob`), `buildFullPlanHtml`, `buildFullPlanPlainText`, และ `getSectionCopyContent(4, data)`
+   - **Layout ส่วนหัวแผนใหม่ตาม `หัวแผนจัดการเรียนรู้_2.docx`:**
+     - บรรทัดหัวเรื่อง `แผนจัดการเรียนรู้` กึ่งกลาง ตัวหนา `TH SarabunPSK` 18pt (`size: 36`)
+     - ตารางไร้เส้นขอบ 5 แถว × 2 คอลัมน์ (`TableLayoutType.FIXED` กว้างรวม `9000` DXA: ซ้าย `5400` ชิดซ้าย / ขวา `3600` ชิดขวา, ฟอนต์ 16pt `size: 32` ผ่าน `createThaiTextRun` + `cleanThaiText`) และเส้นประคั่นกึ่งกลางด้านล่าง
+     - เพิ่ม Smart Sanitization ใน `getHeaderDisplayValues(data)` ตัดคำนำหน้า/ลงท้ายซ้ำ (`รายวิชา`, `รหัสวิชา`, `ชั้น`, `กลุ่มสาระการเรียนรู้`, `หน่วยการเรียนรู้ที่`, `แผนการจัดการเรียนรู้ที่`, `ชั่วโมง`, `ครูผู้สอน`), ป้องกันเว้นวรรคซ้ำเมื่อไม่มี `course_code`, คงหน่วย `นาที` หากระบุเป็นนาที, แสดง `......` เมื่อไม่มีชั่วโมง และ `………………………………` เมื่อไม่มีชื่อผู้สอน/โรงเรียน
+     - เพิ่ม `getSectionCopyContent(0, data)` รองรับการคัดลอกส่วนหัวแผนรูปแบบใหม่ทั้ง HTML และ Plain Text
+3. **`index.html` & `src/main.ts`**
+   - **เพิ่มช่อง "จำนวนชั่วโมงต่อหน่วยการเรียนรู้"** (`#wizard-unit-hours`, `#aio-unit-hours`, class `.unit-hours-input`, `placeholder="เช่น 6"`) วางข้างกล่อง `ชื่อหน่วยการเรียนรู้` ด้วย Grid 2 คอลัมน์ Responsive ทั้งในโหมด Wizard Step 1 และ All-in-One พร้อมเชื่อม `AppState.unitHours`, LocalStorage Draft, Reset Form และ `LessonPlanData.unit_hours`
+   - **อัปเดต A4 Preview (`renderPreview`):** ใช้หัวแผน 5 แถว × 2 คอลัมน์รูปแบบใหม่ + เส้นประด้านล่าง และข้อ **`4. จุดประสงค์การเรียนรู้`** แบบ `contenteditable` เดียว (`data-combined-objectives="true"`) พร้อมซิงก์ค่าแก้สดก่อนคัดลอก/ส่งออก `.docx`/จัดเก็บคลัง
+   - **เปลี่ยนปุ่ม `ล้างคีย์ที่บันทึกไว้`** (`#byok-clear-key-btn`) ใน `#settings-modal-overlay`: ลบอีโมจิ `🗑️` ออกทั้งหมด แทนที่ด้วย Inline Vector SVG (Trash2, `stroke="currentColor"`, `stroke-width="2"`, `class="w-4 h-4 shrink-0"`) จัดคู่ข้อความด้วย `inline-flex items-center gap-1.5`
+4. **`src/structureParser.ts`, `src/batchStructureView.ts`, `src/batchQueue.ts`, `src/batchExporter.ts`**
+   - เพิ่มฟิลด์ `unitHours: string` ใน `ExtractedPlanItem` และสร้าง `normalizeUnitHoursValue()` + `extractUnitHoursMapFromDom()`
+   - **ชั้นที่ 1 (Zero-Token DOM Parser):** ค้นหาตารางส่วน `โครงการจัดการเรียนรู้ระยะยาว` อ่านคอลัมน์ `"เวลา (ชม.)"` จับคู่กับหน่วยการเรียนรู้ตามเลขหน่วยและชื่อหน่วยแล้วแมปใส่ `unitHours` (หากไม่พบหรือค่าว่าง/`-` ใส่ `"......"`)
+   - **ชั้นที่ 2 (AI Fast Fallback):** อัปเดต Prompt & JSON Schema ให้สกัด `unitHours` จากเอกสาร (หากไม่พบคืน `""` แล้วแปลงเป็น `"......"`)
+   - แสดงและเปิดให้แก้ไข `ชั่วโมงต่อหน่วย` ในการ์ดแผน + Plan Inspector Modal (`#insp-unit-hours`), ส่งต่อ `unitHours` + ข้อมูลหัวแผนครบเข้า `LessonPlanData` ใน `batchQueue.ts` & `batchExporter.ts` และอัปเดต Batch A4 Preview Modal ให้ใช้หัวแผน 5 แถวใหม่ + ข้อ `4. จุดประสงค์การเรียนรู้` พร้อม Live Edit Sync
+5. **`src/templates.ts` & `src/vault/vaultViewer.ts`**
+   - เพิ่ม `courseCode?: string` และ `unitHours?: string` ใน `LessonPlanInput` พร้อมส่งต่อเข้า `parseLessonPlanResponse` / `generateStandardLessonPlan`
+   - อัปเดต Prompt ระบบสร้างรูบริก (`buildRubricSystemInstruction`, `buildMultiRubricSystemInstruction`, `buildMultiRubricPrompt`) ให้รองรับการอ่านข้อ 4 รูปแบบเรียงข้อต่อเนื่องที่ลงท้ายด้วย `(K)`, `(P)`, `(A)`
+   - อัปเดต Vault Lesson Plan A4 Viewer (`src/vault/vaultViewer.ts`) ให้แสดงหัวแผน 5 แถวใหม่และข้อ `4. จุดประสงค์การเรียนรู้` พร้อมซิงก์ค่าแก้สดลงคลังเอกสารได้ครบถ้วน
+
+## 2. ผลการตรวจสอบ (Verification)
+- **TypeScript & Production Build:** `npx.cmd tsc --noEmit` + `npm.cmd run build` (`tsc && vite build`) ผ่าน 100% (Exit Code 0, 431 modules transformed)
+- **Automated Real-Code & DOCX XML Tests (`test_plan_header_sec4_unit_hours.ts`):** ผ่านครบ 100% — ตรวจ `formatCombinedLearningObjectives` (กันวงเล็บซ้ำ, รันเลข 1..N, round-trip `parseCombinedLearningObjectivesToKpa`), ตรวจ `getHeaderDisplayValues` ทั้ง 5 แถวและ Smart Sanitization, ตรวจ `buildFullPlanHtml` / `buildFullPlanPlainText` / `getSectionCopyContent(0 & 4)`, แกะ `word/document.xml` จาก `.docx` Blob จริงยืนยันหัวเรื่อง 18pt (`w:sz w:val="36"`), ตาราง `5400`/`3600` DXA `FIXED`, `TH SarabunPSK`, `4. จุดประสงค์การเรียนรู้`, และตรวจ `extractUnitHoursMapFromDom` สกัดคอลัมน์ `"เวลา (ชม.)"` แม่นยำ
+- **Strict Boundaries & Clean Audit:** ไม่มีอีโมจิ `🗑️` หรือหัวข้อ `"4. จุดประสงค์รายวิชา"` ค้างใน UI/Exporter และยืนยัน `git diff` ไม่แตะ `public/data/curriculum.json`, `public/templates/Template_EDUPlan.docx`, `worker/*`, `src/classroom/*`
+
+---
+
+# บันทึกการปรับปรุงระบบจดจำ BYOK API Key + ล็อกกฎ K-P-A และประธานกิจกรรมการเรียนรู้ทุกโหมด (ReviewIDE.md)
+**EduPlan AI — Persistent BYOK Single Source of Truth (`EDUPLAN_BYOK_*`) + `STRICT_KPA_RULES` & `STRICT_ACTIVITY_SUBJECT_RULES`**
+- วันที่และเวลา: 2026-12-08 12:58 (UTC+7)
+
+## 1. รายการไฟล์ที่แก้ไข (ตรงขอบเขต 100% — ไม่แตะ `public/data/curriculum.json`, `public/templates/Template_EDUPlan.docx`, `worker/worker.js`, `src/classroom/*`)
+1. **`src/gemini.ts` & `src/config.ts`**
+   - กำหนด Canonical LocalStorage Keys เดียวทั้งระบบ (`BYOK_STORAGE_KEYS` / `STORAGE_KEYS`): `EDUPLAN_BYOK_ENABLED`, `EDUPLAN_BYOK_API_KEY`, `EDUPLAN_BYOK_VERIFIED`
+   - สร้างและ Export ศูนย์กลางจัดการ BYOK: `getByokConfig()`, `saveByokConfig(partial)`, `clearByokConfig()` พร้อม **Auto-Migration** ย้ายค่าอัตโนมัติจาก Key เก่าทุกตัว (`eduplan_user_api_key`, `eduplan_use_byok`, `byok_api_key`, `byok_enabled`, `gemini_api_key`, `eduplan_api_key`, `use_byok`, `eduplan_byok_verified`, `byok_verified`) และล้าง Key เก่าทิ้งหลังย้าย/หลังล้างคีย์เพื่อป้องกันคีย์เก่าคืนชีพ
+   - คง Wrapper เดิม (`getStoredApiKey`, `isByokEnabled`, `setStoredApiKey`) ให้ชี้ไปที่ `getByokConfig()` / `saveByokConfig()` และปรับ `callGemini()` / `callGeminiByokFastOnly()` ใช้ `getByokConfig()` โดยตรง
+   - อัปเกรด `validateGeminiApiKey()` ให้แยก Error ชั่วคราว (`quota_exceeded` สำหรับ HTTP 429 และ `transient_error` สำหรับ HTTP 503/5xx/Network Error) ออกจาก `invalid` (HTTP 400/401/403)
+2. **`index.html` & `src/main.ts`**
+   - เพิ่มปุ่ม `[ 🗑️ ล้างคีย์ที่บันทึกไว้ ]` (`#byok-clear-key-btn`) ภายใน `#settings-modal-overlay` สำหรับให้ผู้ใช้กดลบคีย์ออกโดยตั้งใจ (`clearByokConfig()`)
+   - สร้าง `hydrateByokUI()` และเรียกทำงานทันทีตอนโหลดหน้า (`DOMContentLoaded` / `setupSettingsModal()`) รวมถึงทุกครั้งที่เปิด `#settings-modal`: เติมค่า API Key + สวิตช์เปิด/ปิด และแสดง Badge `🟢 บันทึกคีย์ไว้ในเครื่องแล้ว • พร้อมใช้งาน` ทันทีเมื่อมีคีย์ที่ `verified === true` โดยไม่ยิง API ตรวจสอบซ้ำตอนรีเฟรช
+   - ปรับปุ่ม `[ ตรวจสอบและบันทึกคีย์ ]` และสวิตช์ `#byok-toggle`: บันทึกคีย์และสถานะลง `localStorage` ทันที, ป้องกัน Admin Passcode (`09032547`) ไม่ให้เขียนทับ BYOK Key เดิม, และ **ห้ามล้าง `apiKey` ออกจาก `localStorage`** เมื่อเกิด Error ชั่วคราว (HTTP 429, 503 หรือเน็ตหลุด)
+   - เปลี่ยนจุดเช็ก BYOK ใน Telemetry ทุกจุดใน `src/main.ts` ให้ผ่าน `getByokConfig()`
+3. **`src/batchStructureView.ts`, `src/batchQueue.ts`, `src/longTermModule.ts`**
+   - เชื่อมต่อด่านตรวจสอบ Strict BYOK Gatekeeper (`hasActiveByok()`), คิวสร้างแผนชุด (`startBatchGeneration`), และ Telemetry โครงการระยะยาวให้ใช้ `getByokConfig()` จากศูนย์กลางเดียวกันทั้งหมด
+4. **`src/templates.ts`, `src/longTermTemplates.ts`, `src/structureParser.ts`**
+   - สร้างและ Export Shared Constants ใน `src/templates.ts`:
+     - **`STRICT_KPA_RULES`**: บังคับโครงสร้าง `ประธาน + กริยา + กรรม (+ เกณฑ์/ส่วนขยาย)` ขึ้นต้นด้วย `"นักเรียน..."` เสมอ, ห้ามมีคำว่า `"และ"` ในจุดประสงค์ K/P/A (ต้องแยกเป็นข้อๆ 1., 2., 3.), พร้อมใส่ Few-Shot Examples (ตัวอย่างถูกต้อง K/P/A/หลายคุณลักษณะ และตัวอย่างที่ผิด ❌ ครบทั้ง 3 กรณี)
+     - **`STRICT_ACTIVITY_SUBJECT_RULES`**: ระบุประธาน `"นักเรียน"` หรือ `"ครู"` ชัดเจนทุกขั้นตอน, ยึด `"นักเรียน"` เป็นประธานหลัก (Student-Centered Learning), และใช้ `"ครู"` นำเฉพาะบทบาทที่จำเป็นจริง
+   - แทรก `STRICT_KPA_RULES` และ `STRICT_ACTIVITY_SUBJECT_RULES` ครบทุกโหมด:
+     - ปุ่มช่วยร่าง K-P-A (`buildKPAPrompt`, `buildLongTermKPAPrompt`)
+     - แผน 11 หัวข้อทุกโหมด (`buildSystemInstruction`, `buildLessonPlanPrompt` — ครอบคลุมทั้ง `fast`, `precision`, AI Refine และ `batchQueue.ts`)
+     - โครงการจัดการเรียนรู้ระยะยาว (`buildLongTermSystemInstruction`, `buildLongTermPlanPrompt`, `buildLongTermRefinePrompt` — ครอบคลุมทั้งส่วนคำอธิบายรายวิชาและตารางแผนรายสัปดาห์)
+     - AI Smart Extractor Fallback วิเคราะห์โครงสร้างรายวิชา (`src/structureParser.ts`)
+     - ปรับข้อความตัวอย่างใน JSON Schema และ Offline Fallback ให้ยึด `"นักเรียน..."` ไร้ `"และ"` สอดคล้องกันทั้งหมด
+
+## 2. ผลการตรวจสอบ (Verification)
+- **TypeScript & Production Build:** `npx.cmd tsc --noEmit` + `npm.cmd run build` (`tsc && vite build`) ผ่าน 100% (Exit Code 0, 431 modules transformed)
+- **Automated Real-Code Tests (`test_byok_and_prompts.ts`):** ทดสอบผ่านครบทุกกรณี — Auto-Migration จาก Key เก่าหลายรูปแบบ, Partial Save ไม่ลบคีย์เมื่อสลับสวิตช์, `clearByokConfig()` ล้างสะอาดไม่คืนชีพ, `validateGeminiApiKey()` แยก 200/429/503/Network/400 ถูกต้อง, และตรวจสอบการแทรก `STRICT_KPA_RULES` + `STRICT_ACTIVITY_SUBJECT_RULES` ครบทุก Prompt Builder
+- **Strict Boundaries Check:** ยืนยัน `git diff` ไม่มีการแก้ไข `public/data/curriculum.json`, `public/templates/Template_EDUPlan.docx`, `worker/worker.js`, `src/classroom/*` และคงหน้า `#admin-modal` (แฮช `09032547` + Cloudflare KV) ไว้สมบูรณ์ 100%
+
+---
+
 # บันทึกการอัปเกรดระบบล็อกอิน EduPlan Class — OAuth 2.0 Authorization Code + AES-256-GCM Stateless Refresh (ReviewIDE.md)
 **EduPlan Class — ล็อกอินครั้งเดียวค้างถาวรผ่าน Cloudflare Worker (Zero-Popup Auto-Silent Refresh)**
 - วันที่และเวลา: 2026-12-05 21:58 (UTC+7)

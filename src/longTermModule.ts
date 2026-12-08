@@ -38,7 +38,7 @@ import {
   exportLongTermToDocx,
   copyLongTermRichText,
 } from './longTermExporter';
-import { callGemini, isByokEnabled, getStoredApiKey } from './gemini';
+import { callGemini, getByokConfig } from './gemini';
 import { sendTelemetry } from './telemetry';
 import { openSaveToVaultModal } from './vault/saveModal';
 
@@ -819,7 +819,12 @@ class LongTermController {
     try {
       this.callbacks?.showToast('กำลังให้ AI วิเคราะห์ร่างจุดประสงค์ K-P-A...', 'info');
       const prompt = buildLongTermKPAPrompt(this.inputs);
-      const res = await callGemini(prompt, 'ตอบกลับเป็น JSON { "k": "...", "p": "...", "a": "..." } สั้นกระชับ', 2048, 'kpa');
+      const res = await callGemini(
+        prompt,
+        'ตอบกลับเป็น JSON { "k": "...", "p": "...", "a": "..." } สั้นกระชับ และต้องปฏิบัติตามกฎ K-P-A (ขึ้นต้นด้วย "นักเรียน..." และห้ามใช้คำว่า "และ" ในจุดประสงค์เด็ดขาด)',
+        2048,
+        'kpa'
+      );
 
       let parsed: any = null;
       try {
@@ -961,11 +966,12 @@ class LongTermController {
       this.planData = parseLongTermPlanResponse(res.text, this.inputs);
       this.saveDraft();
 
+      const byokNow = getByokConfig();
       sendTelemetry({
         subject_id: this.inputs.subjectGroupId || 'longterm',
         grade_level: this.inputs.gradeId || 'general',
         generation_mode: `longterm_${mode}`,
-        key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+        key_type: byokNow.enabled && byokNow.apiKey ? 'user_byok' : 'system_shared',
         resolved_model: res.resolvedModel || mode,
         duration_seconds: parseFloat(((Date.now() - startTime) / 1000).toFixed(1)),
         export_action: 'generate_longterm',
@@ -1387,11 +1393,12 @@ class LongTermController {
     const success = await copyLongTermRichText(data);
     if (success) {
       this.callbacks?.showToast('คัดลอกเอกสารโครงการลง Clipboard เรียบร้อย! สามารถกด Paste ใน Word ได้ทันที', 'success');
+      const byokNow = getByokConfig();
       sendTelemetry({
         subject_id: this.inputs.subjectGroupId || 'longterm',
         grade_level: this.inputs.gradeId || 'general',
         generation_mode: 'longterm_copy',
-        key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+        key_type: byokNow.enabled && byokNow.apiKey ? 'user_byok' : 'system_shared',
         resolved_model: 'client_clipboard',
         duration_seconds: 0,
         export_action: 'copy_longterm_rich',
@@ -1406,11 +1413,12 @@ class LongTermController {
       const data = this.getPlanDataFromDOM();
       await exportLongTermToDocx(data);
       this.callbacks?.showToast('ส่งออกเอกสาร Word (.docx) สำเร็จเรียบร้อย!', 'success');
+      const byokNow = getByokConfig();
       sendTelemetry({
         subject_id: this.inputs.subjectGroupId || 'longterm',
         grade_level: this.inputs.gradeId || 'general',
         generation_mode: 'longterm_docx',
-        key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+        key_type: byokNow.enabled && byokNow.apiKey ? 'user_byok' : 'system_shared',
         resolved_model: 'client_docx',
         duration_seconds: 0,
         export_action: 'export_longterm_docx',

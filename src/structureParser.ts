@@ -14,6 +14,7 @@ import {
   type CurriculumData,
 } from './curriculum';
 import { callGeminiByokFastOnly, sanitizeJsonString } from './gemini';
+import { STRICT_KPA_RULES } from './templates';
 import type { LessonPlanData } from './types';
 
 export interface ExtractedPlanItem {
@@ -21,6 +22,7 @@ export interface ExtractedPlanItem {
   planNumber: number; // ลำดับแผน เช่น 1, 2, 3...
   weekLabel: string; // เช่น "สัปดาห์ที่ 2-3" หรือ "สัปดาห์ที่ 1"
   unit: string; // หน่วยการเรียนรู้
+  unitHours: string; // จำนวนชั่วโมงต่อหน่วยการเรียนรู้ (เช่น "6" หรือ "......")
   topic: string; // ชื่อแผน / เรื่อง
   hours: number; // จำนวนชั่วโมง (คำนวณจากจำนวนสัปดาห์/คาบ)
   standards: string; // มาตรฐานการเรียนรู้
@@ -233,7 +235,13 @@ function splitUnitAndTopic(
   rawCell: string,
   bannerTitle: string,
   lastKnownUnit: string
-): { unit: string; topic: string; isContinuation: boolean; explicitPlanNum: number | null } {
+): {
+  unit: string;
+  explicitUnit: string;
+  topic: string;
+  isContinuation: boolean;
+  explicitPlanNum: number | null;
+} {
   const fullText = `${bannerTitle}\n${rawCell}`;
   const isContinuation = /\(\s*ต่อ\s*\)|(?:\s|^)ต่อ\s*$/.test(rawCell.trim()) || /\(\s*ต่อ\s*\)/.test(bannerTitle.trim());
 
@@ -256,7 +264,7 @@ function splitUnitAndTopic(
     .map(l => l.trim())
     .filter(Boolean);
 
-  let unit = '';
+  let explicitUnit = '';
   const topicParts: string[] = [];
 
   for (const line of lines) {
@@ -264,10 +272,10 @@ function splitUnitAndTopic(
       // กรณีบรรทัดเดียวมีทั้งหน่วยและเรื่อง เช่น "หน่วยการเรียนรู้ที่ 1 แนวคิดเชิงคำนวณ เรื่อง อัลกอริทึม"
       const splitOnTopic = line.split(/\s+(?=เรื่อง\s*[:：]?)/i);
       if (splitOnTopic.length > 1) {
-        unit = splitOnTopic[0].replace(/\(\s*ต่อ\s*\)/g, '').trim();
+        explicitUnit = splitOnTopic[0].replace(/\(\s*ต่อ\s*\)/g, '').trim();
         topicParts.push(stripCont(splitOnTopic.slice(1).join(' ')));
       } else {
-        unit = line.replace(/\(\s*ต่อ\s*\)/g, '').trim();
+        explicitUnit = line.replace(/\(\s*ต่อ\s*\)/g, '').trim();
       }
     } else if (/^แผน(?:การจัดการเรียนรู้)?ที่\s*\d+/i.test(line)) {
       const cleaned = stripCont(line);
@@ -278,20 +286,26 @@ function splitUnitAndTopic(
     }
   }
 
-  if (!unit && lastKnownUnit) {
-    unit = lastKnownUnit;
-  }
-
   let topic = topicParts.filter(Boolean).join(' - ').trim();
   if (!topic && bannerTitle) {
     topic = stripCont(bannerTitle);
   }
-  if (!topic && unit) {
-    topic = stripCont(unit);
+  if (!topic && explicitUnit) {
+    topic = stripCont(explicitUnit);
+  }
+
+  const isSpecial = isSpecialNonUnitPlan(explicitUnit, topic, bannerTitle);
+  let unit = explicitUnit;
+  if (!unit && !isSpecial && lastKnownUnit) {
+    unit = lastKnownUnit;
+  }
+  if (!unit && isSpecial) {
+    unit = topic || stripCont(bannerTitle) || 'กิจกรรมพิเศษ';
   }
 
   return {
     unit: unit || 'หน่วยการเรียนรู้',
+    explicitUnit,
     topic: topic || 'บทเรียนตามโครงสร้างรายวิชา',
     isContinuation,
     explicitPlanNum,
@@ -674,11 +688,750 @@ function extractHeaderMetadataFromDom(
   };
 }
 
+export interface UnitCatalogItem {
+  unitNumber: number | null;
+  unitName: string;
+  coreConcept: string;
+  indicators: string;
+  unitHours: string; // ตัวเลขเท่านั้น เช่น "2", "7" หรือ "" หากไม่มีค่า
+}
+
+export interface UnitCatalogExtractionResult {
+  tier: 'eduplan-standard' | 'general-fallback' | 'none';
+  units: UnitCatalogItem[];
+}
+
+const NON_UNIT_ROW_REGEX =
+  /^(?:ปฐมนิเทศ|การเข้าชั้นเรียน|จิตพิสัย|สอบกลางภาค|สอบปลายภาค|การสอบกลางภาค|การสอบปลายภาค|วัดผลกลางภาค|วัดผลปลายภาค|วัดผลสัมฤทธิ์(?:กลาง|ปลาย)ภาค|รวม|รวมทั้งหมด|รวมทั้งสิ้น|รวมเวลาเรียน|คะแนนรวม)/i;
+
+const SPECIAL_NON_UNIT_PLAN_REGEX =
+  /ปฐมนิเทศ|สอบกลางภาค|สอบปลายภาค|วัดผลกลางภาค|วัดผลปลายภาค|วัดผลสัมฤทธิ์(?:ทางการเรียน)?(?:กลาง|ปลาย)ภาค|ทบทวนก่อนสอบ/i;
+
+const THAI_UNIT_STOPWORDS = new Set([
+  'การ', 'ความ', 'และ', 'หรือ', 'ของ', 'ใน', 'ที่', 'ได้', 'อย่าง', 'ด้วย', 'ให้', 'เป็น', 'มี',
+  'กับ', 'จาก', 'บน', 'สู่', 'เพื่อ', 'ตาม', 'โดย', 'ทาง', 'เรื่อง', 'หน่วย', 'หน่วยที่',
+  'หน่วยการเรียนรู้', 'แผน', 'แผนการจัดการเรียนรู้', 'เรียนรู้', 'การเรียนรู้', 'นักเรียน',
+  'ผู้เรียน', 'สามารถ', 'ถูกต้อง', 'เหมาะสม', 'กิจกรรม', 'ศึกษา', 'ค้นคว้า', 'ทำความเข้าใจ',
+  'ฝึก', 'ปฏิบัติ', 'ปฏิบัติการ', 'วิเคราะห์', 'สรุป', 'องค์ความรู้', 'นำเสนอ', 'ประเมินผล',
+  'เบื้องต้น', 'พื้นฐาน', 'ทั่วไป', 'สำคัญ', 'หลัก', 'ตอนที่', 'ต่อ', 'สัปดาห์', 'ชั่วโมง',
+  'ชม', 'รายวิชา', 'วิชา', 'ชั้น', 'ระดับ', 'ภาคเรียน',
+]);
+
+/**
+ * ตรวจสอบว่าเป็นแผนพิเศษที่ไม่อยู่ในหน่วยการเรียนรู้ (เช่น ปฐมนิเทศ, สอบกลางภาค, สอบปลายภาค) หรือไม่
+ */
+export function isSpecialNonUnitPlan(rawUnit = '', topic = '', bannerTitle = ''): boolean {
+  const combined = `${rawUnit} ${topic} ${bannerTitle}`.replace(/\s+/g, ' ').trim();
+  if (!combined) return false;
+  return SPECIAL_NON_UNIT_PLAN_REGEX.test(combined);
+}
+
+/**
+ * ทำความสะอาดค่าจำนวนชั่วโมงต่อหน่วยการเรียนรู้ (คืนตัวเลขสั้น เช่น "6" หรือ "......" หากไม่พบ)
+ */
+export function normalizeUnitHoursValue(raw: unknown): string {
+  const s = String(raw ?? '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/จำนวน/g, '')
+    .replace(/ชั่วโมง|ชม\.?/gi, '')
+    .trim();
+  if (!s || /^[\s.…\-_–—]+$/.test(s)) return '......';
+  const numMatch = s.match(/\d+(?:\.\d+)?/);
+  if (!numMatch) return '......';
+  const n = parseFloat(numMatch[0]);
+  if (!Number.isFinite(n) || n <= 0) return '......';
+  return numMatch[0];
+}
+
+function extractCleanNumericHours(raw: unknown): string {
+  const norm = normalizeUnitHoursValue(raw);
+  return norm === '......' ? '' : norm;
+}
+
+function cleanUnitNameTitle(raw: string): string {
+  let s = (raw || '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return '';
+  s = s
+    .replace(/^(?:ชื่อ)?หน่วย(?:การเรียนรู้)?(?:ที่)?\s*\d*\s*(?:เรื่อง\s*)?[:：\-]?\s*/i, '')
+    .replace(/\(\s*ต่อ\s*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return s;
+}
+
+/**
+ * จัดรูปแบบชื่อหน่วยมาตรฐานสำหรับเก็บใน plan.unit เช่น "1 กฎหมายดิจิทัลและความเป็นพลเมืองดิจิทัล"
+ * เพื่อไม่ให้เกิดคำซ้ำเมื่อนำไปวางหลังคำว่า "หน่วยการเรียนรู้ที่ ..." ในส่วนหัวแผน
+ */
+export function formatCanonicalUnitLabel(item: Pick<UnitCatalogItem, 'unitNumber' | 'unitName'>): string {
+  const cleanName = cleanUnitNameTitle(item.unitName) || item.unitName.trim();
+  if (item.unitNumber !== null && Number.isFinite(item.unitNumber) && item.unitNumber > 0) {
+    return cleanName ? `${item.unitNumber} ${cleanName}` : String(item.unitNumber);
+  }
+  return cleanName || 'หน่วยการเรียนรู้';
+}
+
+function normalizeUnitMatchKey(raw: string): string {
+  return (raw || '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/แผน(?:การจัดการเรียนรู้|จัดการเรียนรู้)?(?:ที่)?\s*\d+\s*[:：\-]?\s*/gi, '')
+    .replace(/^(?:ชื่อ)?หน่วย(?:การเรียนรู้)?(?:ที่)?\s*\d*\s*(?:เรื่อง\s*)?[:：\-]?\s*/i, '')
+    .replace(/^เรื่อง\s*[:：\-]?\s*/i, '')
+    .replace(/\(\s*ต่อ\s*\)/g, '')
+    .replace(/[\s:：\-–—/|•.,()\[\]'"“”]+/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * สกัดเลขหน่วยเฉพาะกรณีระบุคำว่า "หน่วย" ชัดเจน (ไม่สับสนกับ "แผนที่ X" หรือ "สัปดาห์ที่ X")
+ */
+function extractExplicitUnitNumber(raw: string): number | null {
+  const s = (raw || '').replace(/\u00A0/g, ' ').trim();
+  const m = s.match(/หน่วย(?:การเรียนรู้)?(?:ที่)?\s*(\d+)/i);
+  if (m) return parseInt(m[1], 10);
+  return null;
+}
+
+/**
+ * สกัดเลขหน่วยจากเซลล์ตาราง "หน่วยที่" (รองรับทั้งตัวเลขล้วน "1" และ "หน่วยที่ 1")
+ */
+function extractUnitNumberFromCell(raw: string): number | null {
+  const explicit = extractExplicitUnitNumber(raw);
+  if (explicit !== null) return explicit;
+  const s = (raw || '').replace(/\u00A0/g, ' ').trim();
+  const m = s.match(/^(\d+)(?:\s|$|\.|\))/);
+  if (m) return parseInt(m[1], 10);
+  return null;
+}
+
+function tokenizeKeywords(text: string): Set<string> {
+  const cleaned = (text || '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/แผน(?:การจัดการเรียนรู้|จัดการเรียนรู้)?(?:ที่)?\s*\d+/gi, ' ')
+    .replace(/หน่วย(?:การเรียนรู้)?(?:ที่)?\s*\d*/gi, ' ')
+    .toLowerCase()
+    .trim();
+
+  const tokens = new Set<string>();
+  if (!cleaned) return tokens;
+
+  const IntlAny = typeof Intl !== 'undefined' ? (Intl as any) : null;
+  if (IntlAny && typeof IntlAny.Segmenter === 'function') {
+    try {
+      const segmenter = new IntlAny.Segmenter('th', { granularity: 'word' });
+      for (const seg of segmenter.segment(cleaned)) {
+        if (!seg.isWordLike) continue;
+        const w = String(seg.segment || '').trim();
+        if (w.length < 2 || /^\d+$/.test(w) || THAI_UNIT_STOPWORDS.has(w)) continue;
+        tokens.add(w);
+      }
+      if (tokens.size > 0) return tokens;
+    } catch {
+      // fallback below
+    }
+  }
+
+  for (const part of cleaned.split(/[\s:：\-–—/|•.,()\[\]'"“”]+/)) {
+    const w = part.trim();
+    if (w.length < 2 || /^\d+$/.test(w) || THAI_UNIT_STOPWORDS.has(w)) continue;
+    tokens.add(w);
+  }
+  return tokens;
+}
+
+function extractCharNgrams(normalizedNoSpace: string, n = 4): Set<string> {
+  const out = new Set<string>();
+  if (!normalizedNoSpace || normalizedNoSpace.length < n) return out;
+  for (let i = 0; i <= normalizedNoSpace.length - n; i++) {
+    out.add(normalizedNoSpace.slice(i, i + n));
+  }
+  return out;
+}
+
+function extractIndicatorCodeSet(raw: string): Set<string> {
+  const matches = (raw || '').match(/[ก-ฮ]{1,3}\s*\d+\.\d+\s*(?:ม\.|ป\.|อ\.)\s*\d+(?:\s*-\s*\d+)?\/\d+/g) || [];
+  return new Set(matches.map(m => m.replace(/\s+/g, '').toLowerCase()));
+}
+
+function isNonUnitCatalogRow(cellEls: Element[], rowAllText: string, numRaw: string, nameRaw: string): boolean {
+  const maxColspan = Math.max(1, ...cellEls.map(c => parseInt(c.getAttribute('colspan') || '1', 10)));
+  if (maxColspan >= 4) return true;
+  if (NON_UNIT_ROW_REGEX.test(rowAllText)) return true;
+  if (numRaw && NON_UNIT_ROW_REGEX.test(numRaw)) return true;
+  if (nameRaw && NON_UNIT_ROW_REGEX.test(nameRaw)) return true;
+  if (/การเข้าชั้นเรียน|จิตพิสัย/.test(rowAllText)) return true;
+  return false;
+}
+
+/**
+ * ลำดับที่ 1 (Primary): สกัด UnitCatalog จากตารางมาตรฐานของเว็บ EDUPLAN ("โครงการจัดการเรียนรู้ระยะยาว")
+ * หัวตาราง 6 คอลัมน์: หน่วยที่ | ชื่อหน่วยการเรียนรู้ | สาระสำคัญ / สาระการเรียนรู้ | มาตรฐาน / ตัวชี้วัด | เวลา (ชม.) | คะแนน
+ */
+function extractEduplanStandardUnitCatalog(
+  doc: Document,
+  excludeTable?: HTMLTableElement | null
+): UnitCatalogItem[] {
+  const tables = Array.from(doc.querySelectorAll('table')).filter(t => t !== excludeTable);
+
+  for (const tbl of tables) {
+    const rows = Array.from(tbl.querySelectorAll('tr'));
+    if (rows.length < 2) continue;
+
+    let headerRowIdx = -1;
+    let unitNumColIdx = -1;
+    let unitNameColIdx = -1;
+    let conceptColIdx = -1;
+    let indColIdx = -1;
+    let hoursColIdx = -1;
+
+    for (let rIdx = 0; rIdx < Math.min(3, rows.length); rIdx++) {
+      const cells = Array.from(rows[rIdx].querySelectorAll('th, td')).map(c =>
+        (c.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim()
+      );
+      if (cells.length < 4) continue;
+
+      let fNum = -1;
+      let fName = -1;
+      let fConcept = -1;
+      let fInd = -1;
+      let fHours = -1;
+
+      cells.forEach((txt, cIdx) => {
+        const compact = txt.replace(/\s+/g, '');
+        if (fNum === -1 && /^หน่วยที่$/i.test(compact)) {
+          fNum = cIdx;
+        } else if (fName === -1 && /ชื่อหน่วยการเรียนรู้/i.test(txt)) {
+          fName = cIdx;
+        } else if (fConcept === -1 && /สาระสำคัญ|สาระการเรียนรู้/i.test(txt)) {
+          fConcept = cIdx;
+        } else if (fInd === -1 && /มาตรฐาน|ตัวชี้วัด/i.test(txt)) {
+          fInd = cIdx;
+        } else if (fHours === -1 && /เวลา\s*\(\s*ชม\.?\s*\)/i.test(txt)) {
+          fHours = cIdx;
+        }
+      });
+
+      if (fNum !== -1 && fName !== -1 && fHours !== -1 && fNum !== fName) {
+        headerRowIdx = rIdx;
+        unitNumColIdx = fNum;
+        unitNameColIdx = fName;
+        conceptColIdx = fConcept;
+        indColIdx = fInd;
+        hoursColIdx = fHours;
+        break;
+      }
+    }
+
+    if (headerRowIdx === -1) continue;
+
+    const units: UnitCatalogItem[] = [];
+    const seenNums = new Set<number>();
+
+    for (let rIdx = headerRowIdx + 1; rIdx < rows.length; rIdx++) {
+      const cellEls = Array.from(rows[rIdx].querySelectorAll('th, td'));
+      if (cellEls.length === 0) continue;
+
+      const rowAllText = cellEls.map(c => extractCellText(c)).join(' ').replace(/\s+/g, ' ').trim();
+      const numRaw = cellEls[unitNumColIdx] ? extractCellText(cellEls[unitNumColIdx]).replace(/\s+/g, ' ').trim() : '';
+      const nameRaw = cellEls[unitNameColIdx] ? extractCellText(cellEls[unitNameColIdx]).replace(/\s+/g, ' ').trim() : '';
+
+      if (
+        isNonUnitCatalogRow(cellEls, rowAllText, numRaw, nameRaw) ||
+        cellEls.length <= Math.max(unitNumColIdx, unitNameColIdx, hoursColIdx)
+      ) {
+        continue;
+      }
+
+      const unitNumber = extractUnitNumberFromCell(numRaw) ?? extractExplicitUnitNumber(nameRaw);
+      const unitName = cleanUnitNameTitle(nameRaw) || nameRaw;
+      if (unitNumber === null || !unitName || /^[\s.…\-_]+$/.test(unitName)) continue;
+
+      const conceptRaw = conceptColIdx !== -1 && cellEls[conceptColIdx] ? extractCellText(cellEls[conceptColIdx]).trim() : '';
+      const indRaw = indColIdx !== -1 && cellEls[indColIdx] ? extractCellText(cellEls[indColIdx]).trim() : '';
+      const hoursRaw = cellEls[hoursColIdx] ? extractCellText(cellEls[hoursColIdx]).trim() : '';
+      const unitHours = extractCleanNumericHours(hoursRaw);
+
+      if (!seenNums.has(unitNumber)) {
+        seenNums.add(unitNumber);
+        units.push({
+          unitNumber,
+          unitName,
+          coreConcept: conceptRaw,
+          indicators: indRaw,
+          unitHours,
+        });
+      }
+    }
+
+    if (units.length > 0) {
+      return units;
+    }
+  }
+
+  return [];
+}
+
+/**
+ * ลำดับที่ 2A (Secondary / General Fallback — DOM Table Scan):
+ * สกัด UnitCatalog จากตารางโครงสร้างรายวิชาทั่วไปที่มีหัวคอลัมน์สื่อถึงหน่วยและเวลา
+ */
+function extractGeneralTableUnitCatalog(
+  doc: Document,
+  excludeTable?: HTMLTableElement | null
+): UnitCatalogItem[] {
+  const tables = Array.from(doc.querySelectorAll('table')).filter(t => t !== excludeTable);
+
+  for (const tbl of tables) {
+    const rows = Array.from(tbl.querySelectorAll('tr'));
+    if (rows.length < 2) continue;
+
+    let headerRowIdx = -1;
+    let unitNumColIdx = -1;
+    let unitNameColIdx = -1;
+    let conceptColIdx = -1;
+    let indColIdx = -1;
+    let hoursColIdx = -1;
+
+    for (let rIdx = 0; rIdx < Math.min(3, rows.length); rIdx++) {
+      const cells = Array.from(rows[rIdx].querySelectorAll('th, td')).map(c =>
+        (c.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim()
+      );
+      if (cells.length < 2) continue;
+
+      let fNum = -1;
+      let fName = -1;
+      let fConcept = -1;
+      let fInd = -1;
+      let fHours = -1;
+
+      cells.forEach((txt, cIdx) => {
+        const compact = txt.replace(/\s+/g, '');
+        if (
+          fHours === -1 &&
+          /ชั่วโมงต่อหน่วย|จำนวนชั่วโมงต่อหน่วย|เวลา\s*\(\s*ชม\.?\s*\)|เวลาเรียน\s*\(?\s*ชม\.?\s*\)?|เวลา\s*\(\s*ชั่วโมง\s*\)|เวลาเรียน\s*\(\s*ชั่วโมง\s*\)|จำนวน\s*\(?\s*(?:ชั่วโมง|ชม\.?)\s*\)?|เวลา\s*\/\s*ชม\.?/i.test(txt)
+        ) {
+          fHours = cIdx;
+        } else if (fName === -1 && /ชื่อหน่วย(?:การเรียนรู้)?|หน่วยการเรียนรู้|ชื่อหน่วย/i.test(txt)) {
+          fName = cIdx;
+        } else if (fNum === -1 && /^(?:หน่วย(?:ที่)?|ลำดับ(?:ที่)?|ที่)$/i.test(compact)) {
+          fNum = cIdx;
+        } else if (fConcept === -1 && /สาระสำคัญ|สาระการเรียนรู้|ขอบข่ายเนื้อหา|หัวข้อ/i.test(txt)) {
+          fConcept = cIdx;
+        } else if (fInd === -1 && /มาตรฐาน|ตัวชี้วัด|ผลการเรียนรู้/i.test(txt)) {
+          fInd = cIdx;
+        }
+      });
+
+      const hasUnitColumn =
+        fName !== -1 || (fNum !== -1 && /หน่วย/i.test(cells[fNum] || ''));
+      if (fHours !== -1 && hasUnitColumn) {
+        headerRowIdx = rIdx;
+        unitNumColIdx = fNum;
+        unitNameColIdx = fName;
+        conceptColIdx = fConcept;
+        indColIdx = fInd;
+        hoursColIdx = fHours;
+        break;
+      }
+    }
+
+    if (headerRowIdx === -1) continue;
+
+    const units: UnitCatalogItem[] = [];
+    const seenKeys = new Set<string>();
+
+    for (let rIdx = headerRowIdx + 1; rIdx < rows.length; rIdx++) {
+      const cellEls = Array.from(rows[rIdx].querySelectorAll('th, td'));
+      if (cellEls.length === 0) continue;
+
+      const maxNeededIdx = Math.max(unitNumColIdx, unitNameColIdx, hoursColIdx);
+      const rowAllText = cellEls.map(c => extractCellText(c)).join(' ').replace(/\s+/g, ' ').trim();
+      const numRaw = unitNumColIdx !== -1 && cellEls[unitNumColIdx] ? extractCellText(cellEls[unitNumColIdx]).replace(/\s+/g, ' ').trim() : '';
+      const nameRaw = unitNameColIdx !== -1 && cellEls[unitNameColIdx] ? extractCellText(cellEls[unitNameColIdx]).replace(/\s+/g, ' ').trim() : '';
+
+      if (isNonUnitCatalogRow(cellEls, rowAllText, numRaw, nameRaw) || cellEls.length <= maxNeededIdx) {
+        continue;
+      }
+
+      const unitNumber =
+        (unitNumColIdx !== -1 ? extractUnitNumberFromCell(numRaw) : null) ??
+        extractExplicitUnitNumber(nameRaw);
+      const cleanName = cleanUnitNameTitle(nameRaw || numRaw);
+      if (!cleanName || /^[\s.…\-_]+$/.test(cleanName)) continue;
+
+      const conceptRaw = conceptColIdx !== -1 && cellEls[conceptColIdx] ? extractCellText(cellEls[conceptColIdx]).trim() : '';
+      const indRaw = indColIdx !== -1 && cellEls[indColIdx] ? extractCellText(cellEls[indColIdx]).trim() : '';
+      const hoursRaw = cellEls[hoursColIdx] ? extractCellText(cellEls[hoursColIdx]).trim() : '';
+      const unitHours = extractCleanNumericHours(hoursRaw);
+
+      const dedupKey = `${unitNumber ?? 'x'}::${normalizeUnitMatchKey(cleanName)}`;
+      if (!seenKeys.has(dedupKey)) {
+        seenKeys.add(dedupKey);
+        units.push({
+          unitNumber,
+          unitName: cleanName,
+          coreConcept: conceptRaw,
+          indicators: indRaw,
+          unitHours,
+        });
+      }
+    }
+
+    if (units.length > 0) {
+      return units;
+    }
+  }
+
+  return [];
+}
+
+/**
+ * ลำดับที่ 2B (Secondary / General Fallback — Structured Text & Key-Value Keyword Scan):
+ * สแกนข้อความหรือตาราง Key-Value ที่มีคำสำคัญ ชื่อหน่วยการเรียนรู้ / หน่วยที่ และ ชั่วโมงต่อหน่วย / เวลา (ชม.)
+ */
+function extractGeneralTextUnitCatalog(
+  doc: Document,
+  excludeTable?: HTMLTableElement | null
+): UnitCatalogItem[] {
+  const lines = extractDocumentStructuredLines(doc.body, excludeTable);
+  const units: UnitCatalogItem[] = [];
+  const seenKeys = new Set<string>();
+
+  const EXPLICIT_UNIT_HOURS_REGEX =
+    /(?:จำนวนชั่วโมงต่อหน่วย(?:การเรียนรู้)?|ชั่วโมงต่อหน่วย(?:การเรียนรู้)?|เวลาเรียน\s*\(?\s*(?:ชั่วโมง|ชม\.?)\s*\)?|เวลา\s*\(\s*(?:ชั่วโมง|ชม\.?)\s*\))\s*[:：\-]?\s*(\d+(?:\.\d+)?)\s*(?:ชั่วโมง|ชม\.?)?/i;
+
+  const INLINE_UNIT_HOURS_REGEX =
+    /(?:(?:จำนวนชั่วโมงต่อหน่วย(?:การเรียนรู้)?|ชั่วโมงต่อหน่วย(?:การเรียนรู้)?|เวลาเรียน\s*\(?\s*(?:ชั่วโมง|ชม\.?)\s*\)?|เวลา\s*\(?\s*(?:ชั่วโมง|ชม\.?)\s*\)?|จำนวน|เวลา)\s*[:：\-]?\s*(\d+(?:\.\d+)?)\s*(?:ชั่วโมง|ชม\.?)|\(\s*(\d+(?:\.\d+)?)\s*(?:ชั่วโมง|ชม\.?)\s*\))/i;
+
+  const pushUnit = (unitNumber: number | null, rawName: string, hoursRaw: string) => {
+    const strippedName = rawName
+      .replace(EXPLICIT_UNIT_HOURS_REGEX, '')
+      .replace(INLINE_UNIT_HOURS_REGEX, '')
+      .replace(/[\s\-–—:|]+$/g, '')
+      .trim();
+    const cleanName = cleanUnitNameTitle(strippedName) || strippedName;
+    if (!cleanName || cleanName.length < 2 || NON_UNIT_ROW_REGEX.test(cleanName)) return;
+    const unitHours = extractCleanNumericHours(hoursRaw);
+    const dedupKey = `${unitNumber ?? 'x'}::${normalizeUnitMatchKey(cleanName)}`;
+    if (!seenKeys.has(dedupKey)) {
+      seenKeys.add(dedupKey);
+      units.push({
+        unitNumber,
+        unitName: cleanName,
+        coreConcept: '',
+        indicators: '',
+        unitHours,
+      });
+    }
+  };
+
+  // 1) ตรวจหาคู่ Key-Value ในตารางทั่วไป (เช่น <td>ชื่อหน่วยการเรียนรู้</td><td>...</td> + <td>ชั่วโมงต่อหน่วย</td><td>6</td>)
+  const kvUnitName = findAdjacentCellValue(doc, /^(?:ชื่อ)?หน่วย(?:การเรียนรู้)?\s*[:：]?$/i, excludeTable);
+  const kvUnitHours = findAdjacentCellValue(
+    doc,
+    /^(?:จำนวน)?ชั่วโมงต่อหน่วย(?:การเรียนรู้)?\s*[:：]?$|^เวลา(?:เรียน)?\s*\(\s*(?:ชั่วโมง|ชม\.?)\s*\)\s*[:：]?$/i,
+    excludeTable
+  );
+  if (kvUnitName) {
+    pushUnit(extractExplicitUnitNumber(kvUnitName), kvUnitName, kvUnitHours);
+  }
+
+  // 2) สแกนบรรทัดข้อความแบบมีโครงสร้าง
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (NON_UNIT_ROW_REGEX.test(line)) continue;
+
+    let matchedUnitNum: number | null = null;
+    let matchedNameRaw = '';
+
+    const labeledMatch = line.match(/^(?:ชื่อหน่วยการเรียนรู้|ชื่อหน่วย)(?:\s*[:：\-]\s*|\s+)(.+)$/i);
+    const numberedMatch = !labeledMatch
+      ? line.match(/^หน่วย(?:การเรียนรู้)?(?:ที่)?\s*(\d+)\s*(?:เรื่อง\s*)?[:：\-]?\s*(.+)$/i)
+      : null;
+
+    if (labeledMatch) {
+      matchedNameRaw = labeledMatch[1].trim();
+      matchedUnitNum = extractExplicitUnitNumber(matchedNameRaw);
+    } else if (numberedMatch) {
+      matchedUnitNum = parseInt(numberedMatch[1], 10);
+      matchedNameRaw = numberedMatch[2].trim();
+    } else {
+      continue;
+    }
+
+    // หาชั่วโมงในบรรทัดเดียวกันก่อน
+    let foundHours = '';
+    const explicitInline = line.match(EXPLICIT_UNIT_HOURS_REGEX);
+    if (explicitInline?.[1]) {
+      foundHours = explicitInline[1];
+    } else {
+      const softInline = line.match(INLINE_UNIT_HOURS_REGEX);
+      if (softInline) {
+        foundHours = softInline[1] || softInline[2] || '';
+      }
+    }
+
+    // หากไม่พบในบรรทัดเดียวกัน ให้ตรวจบรรทัดถัดไป 1-2 บรรทัดเฉพาะที่มีคำสำคัญชั่วโมงต่อหน่วยชัดเจน
+    if (!foundHours) {
+      for (let look = 1; look <= 2 && i + look < lines.length; look++) {
+        const nextLine = lines[i + look];
+        if (/^(?:ชื่อหน่วย|หน่วย(?:การเรียนรู้)?(?:ที่)?\s*\d+)/i.test(nextLine)) break;
+        const mNext = nextLine.match(EXPLICIT_UNIT_HOURS_REGEX);
+        if (mNext?.[1]) {
+          foundHours = mNext[1];
+          break;
+        }
+      }
+    }
+
+    // เก็บเฉพาะรายการที่มีชั่วโมงต่อหน่วยชัดเจน หรือมีชื่อหน่วยชัดเจน
+    if (foundHours || matchedUnitNum !== null || labeledMatch) {
+      pushUnit(matchedUnitNum, matchedNameRaw, foundHours);
+    }
+  }
+
+  return units;
+}
+
+/**
+ * ระบบสกัด UnitCatalog แบบ 2 ลำดับความสำคัญ (Two-Tier Priority):
+ * ลำดับที่ 1: ตารางมาตรฐานของเว็บ EDUPLAN ("โครงการจัดการเรียนรู้ระยะยาว")
+ * ลำดับที่ 2: ตารางทั่วไปหรือข้อความที่มีคำสำคัญ ชื่อหน่วยการเรียนรู้ / ชั่วโมงต่อหน่วย / เวลา (ชม.)
+ */
+export function extractUnitCatalogFromDom(
+  doc: Document,
+  excludeTable?: HTMLTableElement | null
+): UnitCatalogExtractionResult {
+  const eduplanUnits = extractEduplanStandardUnitCatalog(doc, excludeTable);
+  if (eduplanUnits.length > 0) {
+    return { tier: 'eduplan-standard', units: eduplanUnits };
+  }
+
+  const generalTableUnits = extractGeneralTableUnitCatalog(doc, excludeTable);
+  if (generalTableUnits.length > 0) {
+    return { tier: 'general-fallback', units: generalTableUnits };
+  }
+
+  const generalTextUnits = extractGeneralTextUnitCatalog(doc, excludeTable);
+  if (generalTextUnits.length > 0) {
+    return { tier: 'general-fallback', units: generalTextUnits };
+  }
+
+  return { tier: 'none', units: [] };
+}
+
+/**
+ * Helper คงความเข้ากันได้ย้อนหลัง: แปลง UnitCatalog เป็น Map ของชั่วโมงต่อหน่วย
+ */
+export function extractUnitHoursMapFromDom(
+  doc: Document,
+  excludeTable?: HTMLTableElement | null
+): { byNumber: Map<number, string>; byTitle: Map<string, string> } {
+  const byNumber = new Map<number, string>();
+  const byTitle = new Map<string, string>();
+  const { units } = extractUnitCatalogFromDom(doc, excludeTable);
+
+  for (const u of units) {
+    if (!u.unitHours) continue;
+    if (u.unitNumber !== null && !byNumber.has(u.unitNumber)) {
+      byNumber.set(u.unitNumber, u.unitHours);
+    }
+    const normTitle = normalizeUnitMatchKey(u.unitName);
+    if (normTitle && !byTitle.has(normTitle)) {
+      byTitle.set(normTitle, u.unitHours);
+    }
+  }
+
+  return { byNumber, byTitle };
+}
+
+export interface PlanUnitMatchInput {
+  rawUnitCell?: string;
+  explicitUnit?: string;
+  bannerTitle?: string;
+  sectionBannerTitle?: string;
+  topic?: string;
+  keyConcepts?: string;
+  indicators?: string;
+}
+
+/**
+ * Smart Matching 3 ระดับสำหรับจับคู่แต่ละแผนเข้ากับ UnitCatalog:
+ * 1) ตรงกับเลขหน่วยที่ระบุชัดเจน ("หน่วยที่ X" / "หน่วยการเรียนรู้ที่ X")
+ * 2) ตรงกับ unitName แบบตรงตัวหรือเป็น Substring ซึ่งกันและกัน
+ * 3) เทียบความคล้ายคลึงของคำสำคัญ (Keyword Overlap) ระหว่างชื่อแผน/เรื่องกับ unitName และสาระสำคัญของหน่วย
+ * (+ กรณีแผนพิเศษ ปฐมนิเทศ/สอบกลางภาค/สอบปลายภาค จะคืน null และ unitHours = "......" เสมอ)
+ */
+export function matchPlanToUnitCatalog(
+  planInput: PlanUnitMatchInput,
+  catalog: UnitCatalogItem[]
+): { unit: UnitCatalogItem | null; unitLabel: string; unitHours: string; matchedBy: string } {
+  const rawUnitCell = (planInput.rawUnitCell || '').trim();
+  const explicitUnit = (planInput.explicitUnit || '').trim();
+  const bannerTitle = (planInput.bannerTitle || '').trim();
+  const sectionBannerTitle = (planInput.sectionBannerTitle || '').trim();
+  const topic = (planInput.topic || '').trim();
+  const keyConcepts = (planInput.keyConcepts || '').trim();
+  const indicators = (planInput.indicators || '').trim();
+
+  // แผนพิเศษ (ปฐมนิเทศ / สอบกลางภาค / สอบปลายภาค) ห้ามจับคู่กับหน่วยและใช้ unitHours = "......" เสมอ
+  if (isSpecialNonUnitPlan(explicitUnit || rawUnitCell, topic, bannerTitle)) {
+    return {
+      unit: null,
+      unitLabel: explicitUnit || topic || 'กิจกรรมพิเศษ',
+      unitHours: '......',
+      matchedBy: 'special-non-unit',
+    };
+  }
+
+  if (!catalog || catalog.length === 0) {
+    return {
+      unit: null,
+      unitLabel: explicitUnit || rawUnitCell || 'หน่วยการเรียนรู้',
+      unitHours: '......',
+      matchedBy: 'empty-catalog',
+    };
+  }
+
+  const formatMatch = (item: UnitCatalogItem, matchedBy: string) => ({
+    unit: item,
+    unitLabel: formatCanonicalUnitLabel(item),
+    unitHours: item.unitHours ? item.unitHours : '......',
+    matchedBy,
+  });
+
+  // Helper: ตรวจลำดับ 1 (เลขหน่วย) และลำดับ 2 (unitName exact / substring) บนชุดข้อความเป้าหมาย
+  const matchExactOrSubstring = (texts: string[], tagPrefix: string) => {
+    const validTexts = texts.map(t => t.trim()).filter(Boolean);
+
+    // ระดับที่ 1: ตรงกับเลขหน่วย ("หน่วยที่ X" / "หน่วยการเรียนรู้ที่ X")
+    for (const txt of validTexts) {
+      const explicitNum = extractExplicitUnitNumber(txt);
+      if (explicitNum !== null) {
+        const hit = catalog.find(u => u.unitNumber === explicitNum);
+        if (hit) return formatMatch(hit, `${tagPrefix}unit-number`);
+      }
+    }
+
+    // ระดับที่ 2: ตรงกับ unitName แบบตรงตัว หรือ Substring ซึ่งกันและกัน
+    let bestSub: { item: UnitCatalogItem; score: number } | null = null;
+    for (const txt of validTexts) {
+      const normCand = normalizeUnitMatchKey(txt);
+      if (!normCand || normCand.length < 3) continue;
+
+      for (const u of catalog) {
+        const normUnit = normalizeUnitMatchKey(u.unitName);
+        if (!normUnit || normUnit.length < 3) continue;
+
+        if (normCand === normUnit) {
+          return formatMatch(u, `${tagPrefix}exact-name`);
+        }
+
+        if (normUnit.length >= 4 && normCand.includes(normUnit)) {
+          const score = normUnit.length * 2 + normUnit.length / Math.max(normCand.length, 1);
+          if (!bestSub || score > bestSub.score) bestSub = { item: u, score };
+        } else if (normCand.length >= 4 && normUnit.includes(normCand)) {
+          const score = normCand.length * 1.5 + normCand.length / Math.max(normUnit.length, 1);
+          if (!bestSub || score > bestSub.score) bestSub = { item: u, score };
+        }
+      }
+    }
+
+    if (bestSub) {
+      return formatMatch(bestSub.item, `${tagPrefix}substring-name`);
+    }
+    return null;
+  };
+
+  // ทดสอบข้อความหลักของแผนเองก่อน (rawUnitCell, explicitUnit, bannerTitle, topic)
+  const directHit = matchExactOrSubstring([explicitUnit, rawUnitCell, bannerTitle, topic], '');
+  if (directHit) return directHit;
+
+  // ระดับที่ 3: เทียบความคล้ายคลึงของคำสำคัญ (Keyword Overlap + 4-gram) กับ unitName และ coreConcept
+  const planSignalText = `${rawUnitCell} ${bannerTitle} ${topic} ${keyConcepts}`;
+  const planTokens = tokenizeKeywords(planSignalText);
+  const planNormNoSpace = normalizeUnitMatchKey(`${rawUnitCell} ${bannerTitle} ${topic} ${keyConcepts}`);
+  const planNgrams = extractCharNgrams(planNormNoSpace, 4);
+  const planIndCodes = extractIndicatorCodeSet(indicators);
+
+  let bestKw: { item: UnitCatalogItem; score: number } | null = null;
+
+  for (const u of catalog) {
+    const nameTokens = tokenizeKeywords(u.unitName);
+    const conceptTokens = tokenizeKeywords(u.coreConcept);
+    let score = 0;
+
+    for (const tk of planTokens) {
+      if (nameTokens.has(tk)) {
+        score += 2.5 + Math.min(tk.length, 10) * 0.1;
+      } else if (conceptTokens.has(tk)) {
+        score += 1.0 + Math.min(tk.length, 10) * 0.05;
+      }
+    }
+
+    // เสริมด้วย 4-gram ของชื่อหน่วย (รองรับกรณีคำประสมไทยที่แบ่งคำต่างกันเล็กน้อย)
+    const unitNorm = normalizeUnitMatchKey(u.unitName);
+    const unitNgrams = extractCharNgrams(unitNorm, 4);
+    if (unitNgrams.size > 0 && planNgrams.size > 0) {
+      let ngramHits = 0;
+      for (const ng of unitNgrams) {
+        if (planNgrams.has(ng)) ngramHits++;
+      }
+      const ratio = ngramHits / unitNgrams.size;
+      if (ratio >= 0.25) {
+        score += ratio * 4.0;
+      }
+    }
+
+    // ตัวช่วย Tie-breaker จากรหัสตัวชี้วัด (เฉพาะเมื่อมีคะแนนข้อความร่วมด้วย หรือเป็นหน่วยเดียวที่มีตัวชี้วัดนั้น)
+    if (planIndCodes.size > 0 && u.indicators) {
+      const unitIndCodes = extractIndicatorCodeSet(u.indicators);
+      let sharedInd = 0;
+      for (const code of planIndCodes) {
+        if (unitIndCodes.has(code)) sharedInd++;
+      }
+      if (sharedInd > 0 && score > 0) {
+        score += Math.min(sharedInd, 2) * 0.6;
+      }
+    }
+
+    if (score >= 2.5 && (!bestKw || score > bestKw.score)) {
+      bestKw = { item: u, score };
+    }
+  }
+
+  if (bestKw) {
+    return formatMatch(bestKw.item, 'keyword-overlap');
+  }
+
+  // Fallback เสริมสำหรับแถวสัปดาห์ต่อเนื่องภายใต้แถวคั่นกลุ่มแผน (planGroupTitle) เดียวกันในตาราง EDUPLAN
+  if (sectionBannerTitle && !isSpecialNonUnitPlan('', '', sectionBannerTitle)) {
+    const sectionHit = matchExactOrSubstring([sectionBannerTitle], 'section-banner-');
+    if (sectionHit) return sectionHit;
+  }
+
+  // Fallback กรณีไฟล์มีหน่วยเดียวใน UnitCatalog (เช่น เอกสาร 1 หน่วยที่ระบุ ชื่อหน่วยการเรียนรู้ + ชั่วโมงต่อหน่วย ไว้ด้านบน)
+  if (catalog.length === 1) {
+    return formatMatch(catalog[0], 'single-unit-doc');
+  }
+
+  return {
+    unit: null,
+    unitLabel: explicitUnit || rawUnitCell || 'หน่วยการเรียนรู้',
+    unitHours: '......',
+    matchedBy: 'unmatched',
+  };
+}
+
 /**
  * ชั้นที่ 1: ตัวแกะฟอร์แมตมาตรฐานของเว็บ (Zero-Token DOM Parser)
  * ตรวจจับตารางแผนการจัดการเรียนรู้รายสัปดาห์ (8 คอลัมน์) และยุบรวมแผน (ต่อ)
  */
-function tryParseStandardTemplateDom(
+export function tryParseStandardTemplateDom(
   html: string,
   fileName: string,
   curriculum: CurriculumData | null
@@ -713,6 +1466,7 @@ function tryParseStandardTemplateDom(
   if (!targetTable) return null;
 
   const meta = extractHeaderMetadataFromDom(doc, targetTable);
+  const unitCatalogResult = extractUnitCatalogFromDom(doc, targetTable);
   const savedDefaults = getSavedHeaderDefaults();
 
   interface AccumulatorPlan {
@@ -720,6 +1474,10 @@ function tryParseStandardTemplateDom(
     weeks: number[];
     rawWeekLabels: string[];
     unit: string;
+    explicitUnit: string;
+    rawUnitCells: string[];
+    bannerTitle: string;
+    sectionBannerTitle: string;
     topics: string[];
     hours: number;
     indicatorsRaw: string;
@@ -737,6 +1495,7 @@ function tryParseStandardTemplateDom(
 
   let activePlanNumber: number | null = null;
   let activeBannerTitle = '';
+  let lastSectionBannerTitle = '';
   let lastKnownUnit = '';
   let autoPlanSeq = 0;
 
@@ -765,6 +1524,8 @@ function tryParseStandardTemplateDom(
         activePlanNumber = parseInt(numMatch[1], 10);
       }
       activeBannerTitle = bannerText;
+      lastSectionBannerTitle = bannerText;
+      lastKnownUnit = ''; // รีเซ็ตหน่วยเดิมเมื่อขึ้นกลุ่มแผนใหม่เพื่อไม่ให้ปนข้ามหน่วย
       continue;
     }
 
@@ -790,8 +1551,8 @@ function tryParseStandardTemplateDom(
         : 1;
 
     const parsedUnitTopic = splitUnitAndTopic(unitTopicCell, activeBannerTitle, lastKnownUnit);
-    if (parsedUnitTopic.unit) {
-      lastKnownUnit = parsedUnitTopic.unit;
+    if (parsedUnitTopic.explicitUnit) {
+      lastKnownUnit = parsedUnitTopic.explicitUnit;
     }
 
     let resolvedPlanNum: number;
@@ -819,8 +1580,17 @@ function tryParseStandardTemplateDom(
       existing.weeks.push(...weekNums);
       if (weekCell) existing.rawWeekLabels.push(weekCell);
       existing.hours += weekCountInRow;
-      if (!existing.unit && parsedUnitTopic.unit) {
+      if (!existing.explicitUnit && parsedUnitTopic.explicitUnit) {
+        existing.explicitUnit = parsedUnitTopic.explicitUnit;
+        existing.unit = parsedUnitTopic.explicitUnit;
+      } else if (!existing.unit && parsedUnitTopic.unit) {
         existing.unit = parsedUnitTopic.unit;
+      }
+      if (unitTopicCell && !existing.rawUnitCells.includes(unitTopicCell)) {
+        existing.rawUnitCells.push(unitTopicCell);
+      }
+      if (!existing.bannerTitle && activeBannerTitle) {
+        existing.bannerTitle = activeBannerTitle;
       }
       if (parsedUnitTopic.topic && !existing.topics.includes(parsedUnitTopic.topic)) {
         existing.topics.push(parsedUnitTopic.topic);
@@ -840,6 +1610,10 @@ function tryParseStandardTemplateDom(
         weeks: [...weekNums],
         rawWeekLabels: weekCell ? [weekCell] : [],
         unit: parsedUnitTopic.unit,
+        explicitUnit: parsedUnitTopic.explicitUnit,
+        rawUnitCells: unitTopicCell ? [unitTopicCell] : [],
+        bannerTitle: activeBannerTitle,
+        sectionBannerTitle: lastSectionBannerTitle,
         topics: parsedUnitTopic.topic ? [parsedUnitTopic.topic] : [],
         hours: weekCountInRow,
         indicatorsRaw: indCell,
@@ -881,12 +1655,30 @@ function tryParseStandardTemplateDom(
     );
 
     const combinedTopic = acc.topics.join(' / ').trim() || `แผนการจัดการเรียนรู้ที่ ${idx + 1}`;
+    const matched = matchPlanToUnitCatalog(
+      {
+        rawUnitCell: acc.rawUnitCells.join('\n'),
+        explicitUnit: acc.explicitUnit,
+        bannerTitle: acc.bannerTitle,
+        sectionBannerTitle: acc.sectionBannerTitle,
+        topic: combinedTopic,
+        keyConcepts: acc.key_concepts,
+        indicators: acc.indicatorsRaw,
+      },
+      unitCatalogResult.units
+    );
+
+    const resolvedUnit = matched.unit
+      ? matched.unitLabel
+      : acc.unit || 'หน่วยการเรียนรู้';
+    const resolvedUnitHours = matched.unitHours;
 
     return {
       id: makeId(`plan_${idx + 1}`),
       planNumber: idx + 1,
       weekLabel: formatWeekLabel(acc.weeks, acc.rawWeekLabels),
-      unit: acc.unit || 'หน่วยการเรียนรู้',
+      unit: resolvedUnit,
+      unitHours: resolvedUnitHours,
       topic: combinedTopic,
       hours: Math.max(1, acc.hours * hoursMultiplier),
       standards,
@@ -967,10 +1759,22 @@ async function parseWithAiFallback(
   const compactText = compactHtmlToMarkdownForAi(html);
   const savedDefaults = getSavedHeaderDefaults();
 
+  // สกัด UnitCatalog จาก DOM (Tier 1 -> Tier 2) เก็บไว้เสริมความแม่นยำหลัง AI สกัดเสร็จ
+  const domParser = new DOMParser();
+  const docForCatalog = domParser.parseFromString(html, 'text/html');
+  const domUnitCatalog = extractUnitCatalogFromDom(docForCatalog).units;
+
   const systemInstruction = `คุณคือผู้เชี่ยวชาญวิเคราะห์โครงสร้างรายวิชาและกำหนดการสอนของครูไทย
 หน้าที่ของคุณคือสกัดข้อมูลรายวิชาและแยกแยะรายการ "แผนการจัดการเรียนรู้" ทุกแผนออกจากเอกสารโครงสร้างรายวิชาที่ได้รับ
 หากแผนใดต่อเนื่องหลายสัปดาห์หรือมีคำว่า "(ต่อ)" ให้ยุบรวมเป็นแผนเดียวกันและบวกจำนวนชั่วโมงเข้าด้วยกัน
-ตอบกลับเป็น JSON Object เท่านั้น ห้ามมีข้อความอื่นนอก JSON`;
+สำหรับฟิลด์ "unit" และ "unitHours" ของแต่ละแผน:
+- ให้ตรวจสอบหา "ชื่อหน่วยการเรียนรู้" (unit) และ "ชั่วโมงต่อหน่วย" (unitHours) จากตารางโครงสร้างรายวิชา/ตารางหน่วยการเรียนรู้ หรือข้อความที่มีคำว่า "ชื่อหน่วยการเรียนรู้", "หน่วยการเรียนรู้", "ชั่วโมงต่อหน่วย", "เวลา (ชม.)", "เวลาเรียน (ชม.)", "จำนวนชั่วโมงต่อหน่วย", "เวลา (ชั่วโมง)"
+- รูปแบบ "unit" ให้ระบุเป็น "[เลขหน่วย] [ชื่อหน่วยการเรียนรู้]" (เช่น "1 กฎหมายดิจิทัลและความเป็นพลเมืองดิจิทัล") หรือชื่อหน่วยเต็มโดยไม่ซ้ำคำว่า "หน่วยการเรียนรู้ที่"
+- รูปแบบ "unitHours" ให้ส่งเฉพาะตัวเลข (เช่น "2", "7") เท่านั้น หากไม่พบจำนวนชั่วโมงต่อหน่วยในเอกสาร หรือเป็นแผนพิเศษที่ไม่อยู่ในหน่วยการเรียนรู้ (เช่น ปฐมนิเทศ, สอบกลางภาค, สอบปลายภาค) ให้ส่งค่าว่าง "" กลับมาเท่านั้น (ห้ามเดาตัวเลขเอง)
+สำหรับฟิลด์ k_objective, p_objective, a_objective ต้องจัดรูปแบบให้เป็นไปตาม STRICT_KPA_RULES อย่างเคร่งครัด 100%
+ตอบกลับเป็น JSON Object เท่านั้น ห้ามมีข้อความอื่นนอก JSON
+
+${STRICT_KPA_RULES}`;
 
   const prompt = `วิเคราะห์โครงสร้างรายวิชาต่อไปนี้และสกัดข้อมูลออกมาเป็น JSON ตามโครงสร้างนี้:
 {
@@ -986,14 +1790,15 @@ async function parseWithAiFallback(
     {
       "planNumber": 1,
       "weekLabel": "สัปดาห์ที่ 1 หรือ สัปดาห์ที่ 2-3",
-      "unit": "ชื่อหน่วยการเรียนรู้",
+      "unit": "ชื่อหน่วยการเรียนรู้ (เช่น 1 กฎหมายดิจิทัลและความเป็นพลเมืองดิจิทัล ดึงจากตารางโครงสร้างหน่วยหรือข้อความที่มีคำว่า ชื่อหน่วยการเรียนรู้ / หน่วยที่)",
+      "unitHours": "จำนวนชั่วโมงต่อหน่วยการเรียนรู้ (ตัวเลขเท่านั้น เช่น 2 หรือ 7 ดึงจากคอลัมน์ เวลา (ชม.) / ชั่วโมงต่อหน่วย / เวลาเรียน (ชม.) หากไม่พบหรือเป็น ปฐมนิเทศ/สอบกลางภาค/สอบปลายภาค ให้ส่งค่าว่าง \"\")",
       "topic": "ชื่อแผน / เรื่อง",
       "hours": 1,
       "standards": "มาตรฐานการเรียนรู้ (เช่น ว 4.2)",
       "indicators": "ตัวชี้วัด (เช่น ว 4.2 ม.2/1)",
-      "k_objective": "จุดประสงค์ด้านความรู้ (K)",
-      "p_objective": "จุดประสงค์ด้านทักษะกระบวนการ (P)",
-      "a_objective": "จุดประสงค์ด้านคุณลักษณะอันพึงประสงค์ (A)",
+      "k_objective": "จุดประสงค์ด้านความรู้ (K) ขึ้นต้นด้วย 'นักเรียน...' และห้ามใช้คำว่า 'และ' เด็ดขาด",
+      "p_objective": "จุดประสงค์ด้านทักษะกระบวนการ (P) ขึ้นต้นด้วย 'นักเรียน...' และห้ามใช้คำว่า 'และ' เด็ดขาด",
+      "a_objective": "จุดประสงค์ด้านคุณลักษณะอันพึงประสงค์ (A) ขึ้นต้นด้วย 'นักเรียน...' หากมีหลายข้อให้แยกข้อ 1., 2. ห้ามใช้คำว่า 'และ' เด็ดขาด",
       "key_concepts": "หัวข้อ / สาระสำคัญ",
       "teaching_method": "วิธีจัดการเรียนรู้ (เช่น Active Learning, GPAS 5 Steps, 5E)",
       "media_resources": "สื่อ / แหล่งเรียนรู้",
@@ -1001,6 +1806,8 @@ async function parseWithAiFallback(
     }
   ]
 }
+
+${STRICT_KPA_RULES}
 
 ข้อมูลจากไฟล์เอกสาร (${fileName}):
 ${compactText}`;
@@ -1038,19 +1845,47 @@ ${compactText}`;
       }
     }
 
+    const aiUnit = String(p.unit || '').trim();
+    const aiTopic = String(p.topic || `แผนการจัดการเรียนรู้ที่ ${idx + 1}`).trim();
+    const aiConcepts = String(p.key_concepts || '-').trim();
+    let finalUnit = aiUnit || 'หน่วยการเรียนรู้';
+    let finalUnitHours = isSpecialNonUnitPlan(aiUnit, aiTopic, '')
+      ? '......'
+      : normalizeUnitHoursValue(p.unitHours);
+
+    if (!isSpecialNonUnitPlan(aiUnit, aiTopic, '') && domUnitCatalog.length > 0) {
+      const domMatch = matchPlanToUnitCatalog(
+        {
+          rawUnitCell: aiUnit,
+          explicitUnit: extractExplicitUnitNumber(aiUnit) !== null ? aiUnit : '',
+          topic: aiTopic,
+          keyConcepts: aiConcepts,
+          indicators: rawInd,
+        },
+        domUnitCatalog
+      );
+      if (domMatch.unit) {
+        finalUnit = domMatch.unitLabel;
+        if (domMatch.unitHours !== '......') {
+          finalUnitHours = domMatch.unitHours;
+        }
+      }
+    }
+
     return {
       id: makeId(`ai_plan_${idx + 1}`),
       planNumber: Number(p.planNumber) || idx + 1,
       weekLabel: String(p.weekLabel || `สัปดาห์ที่ ${idx + 1}`).trim(),
-      unit: String(p.unit || 'หน่วยการเรียนรู้').trim(),
-      topic: String(p.topic || `แผนการจัดการเรียนรู้ที่ ${idx + 1}`).trim(),
+      unit: finalUnit,
+      unitHours: finalUnitHours,
+      topic: aiTopic,
       hours: Math.max(1, Number(p.hours) || 1),
       standards: stdFinal,
       indicators: enriched.indicators !== '-' ? enriched.indicators : rawInd || '-',
       k_objective: kObj || '-',
       p_objective: pObj || '-',
       a_objective: aObj || '-',
-      key_concepts: String(p.key_concepts || '-').trim(),
+      key_concepts: aiConcepts,
       teaching_method: String(p.teaching_method || 'Active Learning').trim(),
       media_resources: String(p.media_resources || '-').trim(),
       evaluation_method: String(p.evaluation_method || '-').trim(),

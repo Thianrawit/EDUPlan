@@ -26,7 +26,10 @@ import {
   buildFullPlanPlainText,
   copyRichText,
   exportToDocx,
+  formatCombinedLearningObjectives,
+  parseCombinedLearningObjectivesToKpa,
   getHeaderDisplayValues,
+  normalizeEvaluationRows,
   getSectionCopyContent,
 } from '../exporter';
 import {
@@ -59,32 +62,7 @@ function formatMultilineHtml(text: unknown): string {
 }
 
 function getNormalizedEvalRows(data: LessonPlanData): EvaluationRow[] {
-  if (data.evaluation_rows && data.evaluation_rows.length > 0) {
-    return data.evaluation_rows;
-  }
-  return [
-    {
-      dimension: 'ด้านความรู้ (K)',
-      objective: data.k_objective || '-',
-      method: 'ตรวจใบงาน / ถามตอบ',
-      tool: 'ใบงาน / แบบทดสอบ',
-      criteria: 'ผ่านเกณฑ์ร้อยละ 70 ขึ้นไป',
-    },
-    {
-      dimension: 'ด้านทักษะและกระบวนการ (P)',
-      objective: data.p_objective || '-',
-      method: 'สังเกตการปฏิบัติงาน',
-      tool: 'แบบประเมินทักษะ (Rubric)',
-      criteria: 'ระดับคุณภาพ 2 (พอใช้) ขึ้นไป',
-    },
-    {
-      dimension: 'ด้านคุณลักษณะอันพึงประสงค์ (A)',
-      objective: data.a_objective || '-',
-      method: 'สังเกตพฤติกรรมในชั้นเรียน',
-      tool: 'แบบประเมินคุณลักษณะ',
-      criteria: 'ระดับคุณภาพ 2 (ผ่าน) ขึ้นไป',
-    },
-  ];
+  return normalizeEvaluationRows(data.evaluation_rows, data);
 }
 
 // ============================================================
@@ -93,6 +71,7 @@ function getNormalizedEvalRows(data: LessonPlanData): EvaluationRow[] {
 function renderLessonPlanPaper(data: LessonPlanData): string {
   const h = getHeaderDisplayValues(data);
   const evalRows = getNormalizedEvalRows(data);
+  data.evaluation_rows = evalRows;
   const teacherName = data.teacher_name || '……………………………………………………';
   const teacherPos = data.teacher_position || 'ครูผู้ช่วย / ครู';
   const signDateStr =
@@ -114,42 +93,43 @@ function renderLessonPlanPaper(data: LessonPlanData): string {
       (r, idx) => `
       <tr>
         <td>
-          <div class="font-bold" contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="dimension">${escapeHtml(r.dimension)}</div>
-          <div contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="objective">${formatMultilineHtml(r.objective)}</div>
+          <div class="font-bold mb-1" contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="dimension">${escapeHtml(r.dimension)}</div>
+          <div class="whitespace-pre-wrap" contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="objective">${formatMultilineHtml(r.objective)}</div>
         </td>
-        <td contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="method">${formatMultilineHtml(r.method)}</td>
-        <td contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="tool">${formatMultilineHtml(r.tool)}</td>
-        <td contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="criteria">${formatMultilineHtml(r.criteria)}</td>
+        <td class="whitespace-pre-wrap" contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="method">${formatMultilineHtml(r.method)}</td>
+        <td class="whitespace-pre-wrap" contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="tool">${formatMultilineHtml(r.tool)}</td>
+        <td class="whitespace-pre-wrap" contenteditable="true" data-vv-eval-row="${idx}" data-vv-eval-col="criteria">${formatMultilineHtml(r.criteria)}</td>
       </tr>
     `
     )
     .join('');
 
   return `
-    <div style="text-align:center; font-size: 20pt; font-weight: 700; margin-bottom: 6px;">แผนจัดการเรียนรู้</div>
+    <div style="text-align:center; font-size: 18pt; font-weight: 700; margin-bottom: 6px;">แผนจัดการเรียนรู้</div>
     <table style="width:100%; border-collapse:collapse; border:none; margin-bottom: 4px; font-size: 16pt;">
       <tr>
-        <td style="border:none; padding: 1px 0; font-weight:700; width:62%;">${escapeHtml(h.courseText)}</td>
-        <td style="border:none; padding: 1px 0; font-weight:700; text-align:right; width:38%;">${escapeHtml(h.gradeText)}</td>
+        <td style="border:none; padding: 1px 0; width:60%; text-align:left;">${escapeHtml(h.row1Left)}</td>
+        <td style="border:none; padding: 1px 0; width:40%; text-align:right;">${escapeHtml(h.row1Right)}</td>
       </tr>
       <tr>
-        <td colspan="2" style="border:none; padding: 1px 0; font-weight:700;">${escapeHtml(h.unitText)}</td>
+        <td style="border:none; padding: 1px 0; text-align:left;">${escapeHtml(h.row2Left)}</td>
+        <td style="border:none; padding: 1px 0; text-align:right;">${escapeHtml(h.row2Right)}</td>
       </tr>
       <tr>
-        <td style="border:none; padding: 1px 0; font-weight:700;">${escapeHtml(h.planText)}</td>
-        <td style="border:none; padding: 1px 0; font-weight:700; text-align:right;">${escapeHtml(h.hoursText)}</td>
+        <td style="border:none; padding: 1px 0; text-align:left;">${escapeHtml(h.row3Left)}</td>
+        <td style="border:none; padding: 1px 0; text-align:right;">${escapeHtml(h.row3Right)}</td>
       </tr>
       <tr>
-        <td style="border:none; padding: 1px 0; font-weight:700;">${escapeHtml(h.subjectText)}</td>
-        <td style="border:none; padding: 1px 0; font-weight:700; text-align:right;">${escapeHtml(h.semesterText)}</td>
+        <td style="border:none; padding: 1px 0; text-align:left;">${escapeHtml(h.row4Left)}</td>
+        <td style="border:none; padding: 1px 0; text-align:right;">${escapeHtml(h.row4Right)}</td>
       </tr>
       <tr>
-        <td style="border:none; padding: 1px 0;">${escapeHtml(h.dateFullText)}</td>
-        <td style="border:none; padding: 1px 0; text-align:right;">${escapeHtml(h.schoolText)}</td>
+        <td style="border:none; padding: 1px 0; text-align:left;">${escapeHtml(h.row5Left)}</td>
+        <td style="border:none; padding: 1px 0; text-align:right;">${escapeHtml(h.row5Right)}</td>
       </tr>
     </table>
     <div style="text-align:center; color:#94A3B8; letter-spacing: 1px; margin: 4px 0 10px; overflow:hidden; white-space:nowrap;">
-      …………………………………………………………………………………………………………………………………
+      ……………………………………………………………………………………………………………………………………………………
     </div>
 
     ${sectionHeader(1, '1. มาตรฐานการเรียนรู้')}
@@ -161,15 +141,8 @@ function renderLessonPlanPaper(data: LessonPlanData): string {
     ${sectionHeader(3, '3. สาระสำคัญ')}
     <div style="padding-left: 1.5rem;" contenteditable="true" data-vv-lp-field="concept">${formatMultilineHtml(data.concept)}</div>
 
-    ${sectionHeader(4, '4. จุดประสงค์รายวิชา')}
-    <div style="padding-left: 0.75rem;">
-      <div class="font-bold">ความรู้ (K):</div>
-      <div style="padding-left: 1.5rem;" contenteditable="true" data-vv-lp-field="k_objective">${formatMultilineHtml(data.k_objective)}</div>
-      <div class="font-bold mt-1">ทักษะและกระบวนการ (P):</div>
-      <div style="padding-left: 1.5rem;" contenteditable="true" data-vv-lp-field="p_objective">${formatMultilineHtml(data.p_objective)}</div>
-      <div class="font-bold mt-1">คุณลักษณะอันพึงประสงค์ (A):</div>
-      <div style="padding-left: 1.5rem;" contenteditable="true" data-vv-lp-field="a_objective">${formatMultilineHtml(data.a_objective)}</div>
-    </div>
+    ${sectionHeader(4, '4. จุดประสงค์การเรียนรู้')}
+    <div style="padding-left: 1.5rem; white-space: pre-wrap;" contenteditable="true" data-vv-combined-objectives="true">${escapeHtml(formatCombinedLearningObjectives(data).join('\n'))}</div>
 
     ${sectionHeader(5, '5. สาระการเรียนรู้')}
     <div style="padding-left: 1.5rem;" contenteditable="true" data-vv-lp-field="learning_content">${formatMultilineHtml(data.learning_content)}</div>
@@ -659,6 +632,13 @@ function syncDomToWorkingPayload(
 ): void {
   if (docType === 'lesson_plan') {
     const lp = workingPayload as LessonPlanData;
+    const combinedObjEl = paperEl.querySelector<HTMLElement>('[data-vv-combined-objectives]');
+    if (combinedObjEl) {
+      const parsedKpa = parseCombinedLearningObjectivesToKpa(combinedObjEl.innerText || '');
+      lp.k_objective = parsedKpa.k_objective;
+      lp.p_objective = parsedKpa.p_objective;
+      lp.a_objective = parsedKpa.a_objective;
+    }
     paperEl.querySelectorAll<HTMLElement>('[data-vv-lp-field]').forEach(el => {
       const key = el.dataset.vvLpField as keyof LessonPlanData | undefined;
       if (key) {

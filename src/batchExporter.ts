@@ -9,7 +9,11 @@
 import PizZip from 'pizzip';
 import { saveAs } from 'file-saver';
 import { generateLessonPlanDocxBlob } from './exporter';
-import type { CourseStructureBatchJob, ExtractedPlanItem } from './structureParser';
+import {
+  normalizeUnitHoursValue,
+  type CourseStructureBatchJob,
+  type ExtractedPlanItem,
+} from './structureParser';
 import type { LessonPlanData } from './types';
 
 /**
@@ -29,7 +33,6 @@ export function sanitizeFilename(name: string): string {
  */
 export function syncPlanHeaderWithJob(plan: ExtractedPlanItem, job: CourseStructureBatchJob): LessonPlanData {
   const base = plan.generatedPlan!;
-  const courseDisplay = [job.courseCode?.trim(), job.courseName?.trim()].filter(Boolean).join(' ');
   const teachingDateRaw = (job.teachingDate || '').trim();
 
   let datePart = base.date || '…………';
@@ -53,12 +56,20 @@ export function syncPlanHeaderWithJob(plan: ExtractedPlanItem, job: CourseStruct
     byearPart = job.academicYear || base.buddhist_year || '…………';
   }
 
+  const resolvedUnitHours =
+    plan.unitHours !== undefined
+      ? normalizeUnitHoursValue(plan.unitHours)
+      : normalizeUnitHoursValue(base.unit_hours);
+
   return {
     ...base,
-    course_name: courseDisplay || base.course_name || job.courseName,
-    subject: job.subjectGroup || base.subject,
-    grade: job.grade || base.grade,
+    course_code: job.courseCode?.trim() || base.course_code || '',
+    course_name: job.courseName?.trim() || base.course_name || '',
+    subject_group: job.subjectGroup?.trim() || base.subject_group || base.subject,
+    subject: job.subjectGroup?.trim() || base.subject,
+    grade: job.grade?.trim() || base.grade,
     unit: plan.unit || base.unit,
+    unit_hours: resolvedUnitHours,
     plan_name: `แผนการจัดการเรียนรู้ที่ ${plan.planNumber} เรื่อง ${plan.topic}`,
     topic: plan.topic || base.topic,
     hours_text: `${plan.hours} ชั่วโมง`,
@@ -67,8 +78,8 @@ export function syncPlanHeaderWithJob(plan: ExtractedPlanItem, job: CourseStruct
     date: datePart,
     month: monthPart,
     buddhist_year: byearPart,
-    school: job.schoolName || base.school || '……………………………………………',
-    teacher_name: job.teacherName || base.teacher_name || '……………………………………………………',
+    school: job.schoolName || base.school || '………………………………',
+    teacher_name: job.teacherName || base.teacher_name || '………………………………',
     teacher_position: job.teacherPosition || base.teacher_position || 'ครู',
   };
 }

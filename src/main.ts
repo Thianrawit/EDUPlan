@@ -73,9 +73,9 @@ import {
   callGemini,
   refineWithGemini,
   validateGeminiApiKey,
-  getStoredApiKey,
-  setStoredApiKey,
-  isByokEnabled,
+  getByokConfig,
+  saveByokConfig,
+  clearByokConfig,
   sanitizeJsonString,
   sha256,
   fetchTextOutModels,
@@ -91,7 +91,10 @@ import {
   exportToDocx,
   buildFullPlanHtml,
   buildFullPlanPlainText,
+  formatCombinedLearningObjectives,
+  parseCombinedLearningObjectivesToKpa,
   getHeaderDisplayValues,
+  normalizeEvaluationRows,
   copyRichText,
   getSectionCopyContent,
   exportMultiRubricToDocx,
@@ -120,6 +123,7 @@ interface AppState {
   selectedECDomains: string[];
   planName: string;
   unit: string;
+  unitHours: string;
   topic: string;
   durationMinutes: number;
   durationText: string;
@@ -195,6 +199,7 @@ const state: AppState = {
   selectedECDomains: [],
   planName: '',
   unit: '',
+  unitHours: '',
   topic: '',
   durationMinutes: 60,
   durationText: '1 ชั่วโมง',
@@ -1487,6 +1492,7 @@ function buildInputFromState(): LessonPlanInput {
     subject: subjectLabel,
     subjectName: state.subjectName,
     unit: state.unit,
+    unitHours: state.unitHours,
     topic: state.topic,
     durationMinutes: state.durationMinutes,
     durationText: state.durationText || (state.durationMinutes ? `${state.durationMinutes} นาที` : '1 ชั่วโมง'),
@@ -1793,8 +1799,8 @@ async function generateKPA() {
 
     const result = await callGemini(
       prompt,
-      'คุณคือผู้เชี่ยวชาญหลักสูตรและการเขียนแผนการสอน ตอบเป็น Compact JSON เท่านั้น',
-      1024,
+      'คุณคือผู้เชี่ยวชาญหลักสูตรและการเขียนแผนการสอน ตอบเป็น Compact JSON เท่านั้น และต้องปฏิบัติตามกฎ K-P-A (ขึ้นต้นด้วย "นักเรียน..." และห้ามใช้คำว่า "และ" ในจุดประสงค์เด็ดขาด)',
+      2048,
       'kpa'
     );
     const durationSeconds = Math.round((Date.now() - startTime) / 100) / 10;
@@ -1962,89 +1968,88 @@ function renderPreview() {
     ? `วันที่ ${escapeHtml(data.date)} / ${escapeHtml(data.month)} / ${escapeHtml(data.buddhist_year)}`
     : 'วันที่ ............ / ............ / ............';
 
-  const rows = data.evaluation_rows && data.evaluation_rows.length > 0
-    ? data.evaluation_rows
-    : [
-        { dimension: 'ด้านความรู้ (K)', objective: data.k_objective || 'ผู้เรียนมีความรู้ความเข้าใจตามตัวชี้วัด', method: 'ตรวจแบบฝึกหัด / สังเกตการตอบคำถาม', tool: 'แบบประเมินใบงาน', criteria: 'ผ่านเกณฑ์ร้อยละ 70 ขึ้นไป' },
-        { dimension: 'ด้านทักษะและกระบวนการ (P)', objective: data.p_objective || 'ผู้เรียนสามารถปฏิบัติกิจกรรมได้ตามกระบวนการ', method: 'สังเกตพฤติกรรมการปฏิบัติงานกลุ่ม/เดี่ยว', tool: 'แบบประเมินทักษะกระบวนการ', criteria: 'ผ่านเกณฑ์ระดับคุณภาพ 2 ขึ้นไป' },
-        { dimension: 'ด้านคุณลักษณะอันพึงประสงค์ (A)', objective: data.a_objective || 'ผู้เรียนมีวินัย ใฝ่เรียนรู้ มุ่งมั่นในการทำงาน', method: 'สังเกตพฤติกรรมในชั้นเรียน', tool: 'แบบสังเกตคุณลักษณะอันพึงประสงค์', criteria: 'ผ่านเกณฑ์ระดับคุณภาพ 2 ขึ้นไป' },
-      ];
+  const rows = normalizeEvaluationRows(data.evaluation_rows, data);
+  data.evaluation_rows = rows;
 
   let evalTableRowsHtml = '';
   rows.forEach((r, idx) => {
+    const objHtml = escapeHtml(r.objective || '-').replace(/\n/g, '<br/>');
+    const methodHtml = escapeHtml(r.method || '-').replace(/\n/g, '<br/>');
+    const toolHtml = escapeHtml(r.tool || '-').replace(/\n/g, '<br/>');
+    const criteriaHtml = escapeHtml(r.criteria || '-').replace(/\n/g, '<br/>');
     evalTableRowsHtml += `
       <tr data-row="${idx}">
-        <td class="eval-cell" contenteditable="true" data-field="objective" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
-          <strong>${escapeHtml(r.dimension)}</strong><br/>${escapeHtml(r.objective)}
+        <td style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
+          <div class="font-bold mb-1">${escapeHtml(r.dimension)}</div>
+          <div class="eval-cell whitespace-pre-wrap" contenteditable="true" data-field="objective">${objHtml}</div>
         </td>
-        <td class="eval-cell" contenteditable="true" data-field="method" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
-          ${escapeHtml(r.method)}
-        </td>
-        <td class="eval-cell" contenteditable="true" data-field="tool" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
-          ${escapeHtml(r.tool)}
-        </td>
-        <td class="eval-cell" contenteditable="true" data-field="criteria" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
-          ${escapeHtml(r.criteria)}
-        </td>
+        <td class="eval-cell whitespace-pre-wrap" contenteditable="true" data-field="method" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">${methodHtml}</td>
+        <td class="eval-cell whitespace-pre-wrap" contenteditable="true" data-field="tool" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">${toolHtml}</td>
+        <td class="eval-cell whitespace-pre-wrap" contenteditable="true" data-field="criteria" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">${criteriaHtml}</td>
       </tr>
     `;
   });
 
   const h = getHeaderDisplayValues(data);
+  const combinedObjectivesText = formatCombinedLearningObjectives(data).join('\n');
   const copyIconSvg = '<svg class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>';
 
   const html = `
     <div class="a4-sheet" style="font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif !important; font-size: 16pt; line-height: 1.5; color: #000000;">
-      <!-- ส่วนหัวแผน: คำว่า "แผนจัดการเรียนรู้" และ ตาราง 5 แถว 2 คอลัมน์ ไร้ขอบ -->
-      <div class="plan-header pb-4 mb-4" style="border-bottom: 2px dashed #94a3b8;">
-        <h1 class="text-2xl font-bold mb-3 text-center" style="font-size: 20pt; text-align: center; color: #000000; font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif;">
+      <!-- ส่วนหัวแผน: คำว่า "แผนจัดการเรียนรู้" และ ตาราง 5 แถว × 2 คอลัมน์ ไร้ขอบ ตามรูปแบบมาตรฐานใหม่ -->
+      <div class="plan-header pb-3 mb-4">
+        <h1 class="font-bold mb-2 text-center" style="font-size: 18pt; text-align: center; color: #000000; font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif;">
           แผนจัดการเรียนรู้
         </h1>
-        <table style="width: 100%; border-collapse: collapse; border: none; font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif; font-size: 16pt; color: #000000; margin-bottom: 6px;">
+        <table style="width: 100%; border-collapse: collapse; border: none; font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif; font-size: 16pt; color: #000000; margin-bottom: 4px;">
           <tbody>
             <tr>
-              <td style="border: none; padding: 2px 0; text-align: left; font-weight: bold; width: 60%; vertical-align: top;">
-                <span contenteditable="true" data-header="course_name">${escapeHtml(h.courseText)}</span>
-              </td>
-              <td style="border: none; padding: 2px 0; text-align: right; font-weight: bold; width: 40%; vertical-align: top;">
-                <span contenteditable="true" data-header="grade">${escapeHtml(h.gradeText)}</span>
-              </td>
-            </tr>
-            <tr>
-              <td style="border: none; padding: 2px 0; text-align: left; font-weight: bold; width: 60%; vertical-align: top;">
-                <span contenteditable="true" data-header="unit">${escapeHtml(h.unitText)}</span>
+              <td style="border: none; padding: 2px 0; text-align: left; width: 60%; vertical-align: top;">
+                รายวิชา <span contenteditable="true" data-header="course_name">${escapeHtml(h.courseValue)}</span>
               </td>
               <td style="border: none; padding: 2px 0; text-align: right; width: 40%; vertical-align: top;">
-                &nbsp;
-              </td>
-            </tr>
-            <tr>
-              <td style="border: none; padding: 2px 0; text-align: left; font-weight: bold; width: 60%; vertical-align: top;">
-                <span contenteditable="true" data-header="plan_name">${escapeHtml(h.planText)}</span>
-              </td>
-              <td style="border: none; padding: 2px 0; text-align: right; font-weight: bold; width: 40%; vertical-align: top;">
-                <span contenteditable="true" data-header="hours_text">${escapeHtml(h.hoursText)}</span>
-              </td>
-            </tr>
-            <tr>
-              <td style="border: none; padding: 2px 0; text-align: left; font-weight: bold; width: 60%; vertical-align: top;">
-                <span contenteditable="true" data-header="subject">${escapeHtml(h.subjectText)}</span>
-              </td>
-              <td style="border: none; padding: 2px 0; text-align: right; font-weight: bold; width: 40%; vertical-align: top;">
-                <span contenteditable="true" data-header="semester">${escapeHtml(h.semesterText)}</span>
+                ชั้น<span contenteditable="true" data-header="grade">${escapeHtml(h.gradeValue)}</span>
               </td>
             </tr>
             <tr>
               <td style="border: none; padding: 2px 0; text-align: left; width: 60%; vertical-align: top;">
-                ปีการศึกษา <span contenteditable="true" data-header="year">${escapeHtml(data.year || '............')}</span> วันที่ <span contenteditable="true" data-header="date">${escapeHtml(data.date || '......')}</span> <span contenteditable="true" data-header="month">${escapeHtml(data.month || '..................')}</span> พ.ศ. <span contenteditable="true" data-header="buddhist_year">${escapeHtml(data.buddhist_year || '............')}</span>
+                กลุ่มสาระการเรียนรู้ <span contenteditable="true" data-header="subject">${escapeHtml(h.subjectGroupValue)}</span>
               </td>
               <td style="border: none; padding: 2px 0; text-align: right; width: 40%; vertical-align: top;">
-                <span contenteditable="true" data-header="school">${escapeHtml(h.schoolText)}</span>
+                ภาคเรียนที่ <span contenteditable="true" data-header="semester">${escapeHtml(h.semesterValue)}</span> ปีการศึกษา <span contenteditable="true" data-header="year">${escapeHtml(h.yearValue)}</span>
+              </td>
+            </tr>
+            <tr>
+              <td style="border: none; padding: 2px 0; text-align: left; width: 60%; vertical-align: top;">
+                หน่วยการเรียนรู้ที่ <span contenteditable="true" data-header="unit">${escapeHtml(h.unitValue)}</span>
+              </td>
+              <td style="border: none; padding: 2px 0; text-align: right; width: 40%; vertical-align: top;">
+                จำนวน <span contenteditable="true" data-header="unit_hours">${escapeHtml(h.unitHoursValue)}</span> ชั่วโมง
+              </td>
+            </tr>
+            <tr>
+              <td style="border: none; padding: 2px 0; text-align: left; width: 60%; vertical-align: top;">
+                แผนการจัดการเรียนรู้ที่ <span contenteditable="true" data-header="plan_name">${escapeHtml(h.planValue)}</span>
+              </td>
+              <td style="border: none; padding: 2px 0; text-align: right; width: 40%; vertical-align: top;">
+                ${
+                  h.planHoursHasMinutes
+                    ? `จำนวน <span contenteditable="true" data-header="hours_text">${escapeHtml(h.planHoursValue)}</span>`
+                    : `จำนวน <span contenteditable="true" data-header="hours_text">${escapeHtml(h.planHoursValue)}</span> ชั่วโมง`
+                }
+              </td>
+            </tr>
+            <tr>
+              <td style="border: none; padding: 2px 0; text-align: left; width: 60%; vertical-align: top;">
+                ครูผู้สอน <span contenteditable="true" data-header="teacher_name">${escapeHtml(h.teacherValue)}</span>
+              </td>
+              <td style="border: none; padding: 2px 0; text-align: right; width: 40%; vertical-align: top;">
+                <span contenteditable="true" data-header="school">${escapeHtml(h.schoolValue)}</span>
               </td>
             </tr>
           </tbody>
         </table>
-        <div class="text-slate-400 select-none text-xs" style="letter-spacing: 2px; text-align: center;">
+        <div class="text-slate-400 select-none text-xs overflow-hidden whitespace-nowrap" style="letter-spacing: 1px; text-align: center;">
           ……………………………………………………………………………………………………………………………………………………
         </div>
       </div>
@@ -2084,28 +2089,15 @@ function renderPreview() {
           <div class="editable-content whitespace-pre-wrap pl-3" contenteditable="true" data-field="concept">\t${escapeHtml(data.concept)}</div>
         </div>
 
-        <!-- 4. จุดประสงค์รายวิชา (K, P, A) -->
+        <!-- 4. จุดประสงค์การเรียนรู้ (เรียงข้อต่อเนื่อง + ต่อท้าย (K), (P), (A)) -->
         <div class="section-card bg-white p-3 rounded-lg relative border border-slate-200">
           <div class="flex items-center justify-between border-b border-slate-200 pb-1 mb-2">
-            <h3 class="font-bold text-base text-slate-900" style="font-size: 16pt;">4. จุดประสงค์รายวิชา</h3>
+            <h3 class="font-bold text-base text-slate-900" style="font-size: 16pt;">4. จุดประสงค์การเรียนรู้</h3>
             <button class="copy-section-btn text-xs bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 px-2.5 py-1 rounded border border-slate-200 transition-colors cursor-pointer flex items-center gap-1" data-section="4">
               ${copyIconSvg} คัดลอกหัวข้อนี้
             </button>
           </div>
-          <div class="pl-3 space-y-2">
-            <div>
-              <span class="font-bold">ความรู้ (K):</span>
-              <div class="editable-content whitespace-pre-wrap pl-2" contenteditable="true" data-field="k_objective">${escapeHtml(data.k_objective)}</div>
-            </div>
-            <div>
-              <span class="font-bold">ทักษะและกระบวนการ (P):</span>
-              <div class="editable-content whitespace-pre-wrap pl-2" contenteditable="true" data-field="p_objective">${escapeHtml(data.p_objective)}</div>
-            </div>
-            <div>
-              <span class="font-bold">คุณลักษณะอันพึงประสงค์ (A):</span>
-              <div class="editable-content whitespace-pre-wrap pl-2" contenteditable="true" data-field="a_objective">${escapeHtml(data.a_objective)}</div>
-            </div>
-          </div>
+          <div class="editable-content whitespace-pre-wrap pl-3" contenteditable="true" data-combined-objectives="true">${escapeHtml(combinedObjectivesText)}</div>
         </div>
 
         <!-- 5. สาระการเรียนรู้ -->
@@ -2301,16 +2293,20 @@ function renderPreview() {
   previewContent.querySelectorAll('.copy-section-btn').forEach(btn => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
+      if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+        document.activeElement.blur();
+      }
       const secNum = parseInt((btn as HTMLElement).dataset.section || '1');
       const content = getSectionCopyContent(secNum, state.lessonPlanData!);
       const success = await copyRichText(content.html, content.text);
       if (success) {
         showToast(`คัดลอกหัวข้อที่ ${secNum} เรียบร้อยแล้ว`, 'success');
+        const byokNow = getByokConfig();
         sendTelemetry({
           subject_id: state.subjectId,
           grade_level: state.gradeId,
           generation_mode: 'fast',
-          key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+          key_type: byokNow.enabled && byokNow.apiKey ? 'user_byok' : 'system_shared',
           resolved_model: 'client_clipboard',
           duration_seconds: 0,
           export_action: 'copy_section',
@@ -2332,12 +2328,30 @@ function renderPreview() {
     });
   });
 
+  // Bind Section 4 Combined Learning Objectives live edit sync
+  previewContent.querySelectorAll<HTMLElement>('[data-combined-objectives]').forEach(el => {
+    el.addEventListener('blur', () => {
+      if (!state.lessonPlanData) return;
+      const parsedKpa = parseCombinedLearningObjectivesToKpa(el.innerText || '');
+      state.lessonPlanData.k_objective = parsedKpa.k_objective;
+      state.lessonPlanData.p_objective = parsedKpa.p_objective;
+      state.lessonPlanData.a_objective = parsedKpa.a_objective;
+      scheduleSaveDraft();
+    });
+  });
+
   // Bind Header edits
   previewContent.querySelectorAll('[data-header]').forEach(el => {
     el.addEventListener('blur', () => {
       const headerKey = (el as HTMLElement).dataset.header as keyof LessonPlanData;
       if (headerKey && state.lessonPlanData) {
-        (state.lessonPlanData as any)[headerKey] = (el as HTMLElement).innerText.trim();
+        const val = (el as HTMLElement).innerText.trim();
+        (state.lessonPlanData as any)[headerKey] = val;
+        if (headerKey === 'course_name') {
+          state.lessonPlanData.course_code = '';
+        } else if (headerKey === 'subject') {
+          state.lessonPlanData.subject_group = val;
+        }
         scheduleSaveDraft();
       }
     });
@@ -2367,6 +2381,9 @@ function scrollToPreview() {
 // Export Actions
 // ============================================================
 async function handleCopyAll() {
+  if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+    document.activeElement.blur();
+  }
   if (!state.lessonPlanData && !state.generatedPlan) {
     showToast('ยังไม่มีแผนการสอนที่จะคัดลอก กรุณาสร้างแผนก่อน', 'error');
     return;
@@ -2377,11 +2394,12 @@ async function handleCopyAll() {
   const success = await copyRichText(html, plainText);
   if (success) {
     showToast('คัดลอกทั้งแผนเรียบร้อยแล้ว (สามารถวางใน Microsoft Word ได้ทันที)', 'success');
+    const byokNow = getByokConfig();
     sendTelemetry({
       subject_id: state.subjectId,
       grade_level: state.gradeId,
       generation_mode: 'fast',
-      key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+      key_type: byokNow.enabled && byokNow.apiKey ? 'user_byok' : 'system_shared',
       resolved_model: 'client_clipboard',
       duration_seconds: 0,
       export_action: 'copy_full',
@@ -2392,6 +2410,9 @@ async function handleCopyAll() {
 }
 
 async function handleExportDocx() {
+  if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+    document.activeElement.blur();
+  }
   if (!state.lessonPlanData && !state.generatedPlan) {
     showToast('ยังไม่มีแผนการสอนที่จะส่งออก กรุณาสร้างแผนก่อน', 'error');
     return;
@@ -2399,11 +2420,12 @@ async function handleExportDocx() {
   try {
     const planData = state.lessonPlanData || parseLessonPlanResponse(state.generatedPlan, buildInputFromState());
     await exportToDocx(planData);
+    const byokNow = getByokConfig();
     sendTelemetry({
       subject_id: state.subjectId,
       grade_level: state.gradeId,
       generation_mode: 'fast',
-      key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+      key_type: byokNow.enabled && byokNow.apiKey ? 'user_byok' : 'system_shared',
       resolved_model: 'client_docx',
       duration_seconds: 0,
       export_action: 'export_docx',
@@ -2469,6 +2491,7 @@ function saveDraftToLocalStorage() {
       selectedECDomains: state.selectedECDomains,
       planName: state.planName,
       unit: state.unit,
+      unitHours: state.unitHours,
       topic: state.topic,
       durationMinutes: state.durationMinutes,
       durationText: state.durationText,
@@ -2546,11 +2569,14 @@ function syncAllFormInputsFromState() {
   if (topicInput) topicInput.value = state.topic;
   const unitInput = document.getElementById('wizard-unit') as HTMLInputElement;
   if (unitInput) unitInput.value = state.unit;
+  const unitHoursInput = document.getElementById('wizard-unit-hours') as HTMLInputElement;
+  if (unitHoursInput) unitHoursInput.value = state.unitHours || '';
   const planNameInput = document.getElementById('wizard-plan-name') as HTMLInputElement;
   if (planNameInput) planNameInput.value = state.planName;
 
   document.querySelectorAll('.topic-input').forEach(el => ((el as HTMLInputElement).value = state.topic));
   document.querySelectorAll('.unit-input').forEach(el => ((el as HTMLInputElement).value = state.unit));
+  document.querySelectorAll('.unit-hours-input').forEach(el => ((el as HTMLInputElement).value = state.unitHours || ''));
   document.querySelectorAll('.plan-name-input').forEach(el => ((el as HTMLInputElement).value = state.planName));
 
   // Sync duration
@@ -2622,6 +2648,8 @@ function syncStateToAllInOne() {
   syncCustomMethodDisplay();
   (form.querySelector('#aio-plan-name') as HTMLInputElement).value = state.planName;
   (form.querySelector('#aio-unit') as HTMLInputElement).value = state.unit;
+  const aioUnitHours = form.querySelector('#aio-unit-hours') as HTMLInputElement | null;
+  if (aioUnitHours) aioUnitHours.value = state.unitHours || '';
   (form.querySelector('#aio-topic') as HTMLInputElement).value = state.topic;
   (form.querySelector('#aio-teaching-method') as HTMLSelectElement).value = state.teachingMethod;
   (form.querySelector('#aio-atmosphere') as HTMLTextAreaElement).value = state.classroomAtmosphere;
@@ -2715,6 +2743,7 @@ function resetForm() {
       state.selectedECDomains = [];
       state.planName = '';
       state.unit = '';
+      state.unitHours = '';
       state.topic = '';
       state.durationMinutes = 60;
       state.durationText = '1 ชั่วโมง';
@@ -2865,6 +2894,7 @@ function setupSettingsModal() {
   const byokToggle = document.getElementById('byok-toggle') as HTMLInputElement | null;
   const byokKeyInput = document.getElementById('byok-key-input') as HTMLInputElement | null;
   const byokCheckBtn = document.getElementById('byok-check-btn') as HTMLButtonElement | null;
+  const clearKeyBtn = document.getElementById('byok-clear-key-btn') as HTMLButtonElement | null;
   const statusContainer = document.getElementById('byok-status-container');
   const statusBadge = document.getElementById('byok-status-badge');
   const warningInfo = document.getElementById('byok-warning-info');
@@ -3020,46 +3050,81 @@ function setupSettingsModal() {
     }
   });
 
-  const updateStatusUI = (status: 'active' | 'quota_exceeded' | 'invalid' | 'none', msg?: string) => {
+  const updateStatusUI = (
+    status: 'active' | 'saved_unverified' | 'quota_exceeded' | 'transient_error' | 'invalid' | 'none',
+    msg?: string,
+    warningDetail?: string
+  ) => {
     if (!statusContainer || !statusBadge) return;
-    if (status === 'none') {
+    const hasSavedKey = Boolean(getByokConfig().apiKey);
+
+    if (clearKeyBtn) {
+      if (hasSavedKey) clearKeyBtn.classList.remove('hidden');
+      else clearKeyBtn.classList.add('hidden');
+    }
+
+    if (status === 'none' && !hasSavedKey) {
       statusContainer.classList.add('hidden');
       if (warningInfo) warningInfo.classList.add('hidden');
       return;
     }
+
     statusContainer.classList.remove('hidden');
     statusBadge.className = 'text-xs px-2.5 py-1 rounded-full font-medium inline-flex items-center gap-1.5';
 
     if (status === 'active') {
       statusBadge.classList.add('badge-active');
-      statusBadge.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-1.5 shadow-xs"></span><span>${msg || 'คีย์ถูกต้อง พร้อมใช้งาน'}</span>`;
+      statusBadge.innerHTML = `<span aria-hidden="true">🟢</span><span>${msg || 'บันทึกคีย์ไว้ในเครื่องแล้ว • พร้อมใช้งาน'}</span>`;
       if (warningInfo) warningInfo.classList.add('hidden');
-    } else if (status === 'quota_exceeded') {
+    } else if (status === 'saved_unverified') {
+      statusBadge.classList.add('bg-slate-100', 'text-slate-700', 'border', 'border-slate-200');
+      statusBadge.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-slate-400"></span><span>${msg || 'บันทึกคีย์ไว้ในเครื่องแล้ว • กดตรวจสอบเพื่อยืนยัน'}</span>`;
+      if (warningInfo) warningInfo.classList.add('hidden');
+    } else if (status === 'quota_exceeded' || status === 'transient_error') {
       statusBadge.classList.add('badge-warning');
-      statusBadge.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 mr-1.5 shadow-xs"></span><span>${msg || 'โควต้าเต็มชั่วคราว (HTTP 429)'}</span>`;
+      statusBadge.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-amber-500 shadow-xs"></span><span>${msg || 'โควต้าเต็มชั่วคราว (HTTP 429)'}</span>`;
       if (warningInfo) {
         warningInfo.classList.remove('hidden');
-        warningInfo.textContent = 'โควต้าคีย์ของท่านหมดชั่วคราว ระบบจะสลับไปใช้ระบบส่วนกลางให้อัตโนมัติ';
+        warningInfo.textContent =
+          warningDetail ||
+          'ระบบยังคงบันทึก API Key ของท่านไว้ในเครื่องตามเดิม หากติดขัดชั่วคราวระบบจะสลับไปใช้ระบบส่วนกลางให้อัตโนมัติ';
       }
-    } else {
+    } else if (status === 'invalid') {
       statusBadge.classList.add('badge-error');
-      statusBadge.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-red-500 mr-1.5 shadow-xs"></span><span>${msg || 'คีย์ไม่ถูกต้อง / หมดอายุ'}</span>`;
+      statusBadge.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-red-500 shadow-xs"></span><span>${msg || 'คีย์ไม่ถูกต้อง / หมดอายุ'}</span>`;
+      if (warningInfo) warningInfo.classList.add('hidden');
+    } else {
+      statusBadge.classList.add('bg-slate-100', 'text-slate-600');
+      statusBadge.innerHTML = '<span>บันทึกคีย์ไว้ในเครื่องแล้ว</span>';
       if (warningInfo) warningInfo.classList.add('hidden');
     }
   };
 
-  const openModal = () => {
-    const storedKey = getStoredApiKey();
-    const isEnabled = isByokEnabled();
-    if (byokKeyInput) byokKeyInput.value = storedKey;
-    if (byokToggle) byokToggle.checked = isEnabled;
+  /** เติมค่า BYOK จาก LocalStorage ลง DOM ทันทีโดยไม่ยิง API ซ้ำ */
+  const hydrateByokUI = () => {
+    const cfg = getByokConfig();
+    if (byokKeyInput) byokKeyInput.value = cfg.apiKey;
+    if (byokToggle) byokToggle.checked = cfg.enabled;
 
-    if (storedKey && isEnabled) {
-      updateStatusUI('active', 'คีย์ถูกต้อง พร้อมใช้งาน');
+    if (cfg.apiKey && cfg.verified) {
+      updateStatusUI(
+        'active',
+        cfg.enabled
+          ? 'บันทึกคีย์ไว้ในเครื่องแล้ว • พร้อมใช้งาน'
+          : 'บันทึกคีย์ไว้ในเครื่องแล้ว • พร้อมใช้งาน (ปิดสวิตช์อยู่)'
+      );
+    } else if (cfg.apiKey) {
+      updateStatusUI('saved_unverified', 'บันทึกคีย์ไว้ในเครื่องแล้ว • กดตรวจสอบเพื่อยืนยัน');
     } else {
       updateStatusUI('none');
     }
+  };
 
+  // Hydrate ทันทีตอนโหลดหน้าเว็บ (DOMContentLoaded / init)
+  hydrateByokUI();
+
+  const openModal = () => {
+    hydrateByokUI();
     renderCarouselStep(0);
     modal.style.display = 'flex';
     modal.classList.remove('hidden');
@@ -3077,17 +3142,38 @@ function setupSettingsModal() {
     if (e.target === modal) closeModal();
   });
 
-  // Auto-save on input change
+  // บันทึกคีย์จริงทันทีเมื่อพิมพ์/วาง (ไม่เขียนทับคีย์ที่เก็บไว้ด้วย Admin Passcode สั้นๆ และไม่ลบคีย์ทิ้งเมื่อช่องว่าง)
   byokKeyInput?.addEventListener('input', () => {
-    setStoredApiKey(byokKeyInput.value, byokToggle?.checked ?? false);
+    const rawVal = byokKeyInput.value.trim();
+    if (rawVal.length >= 20) {
+      const prev = getByokConfig();
+      const unchanged = rawVal === prev.apiKey;
+      saveByokConfig({
+        apiKey: rawVal,
+        verified: unchanged ? prev.verified : false,
+      });
+      if (!unchanged) {
+        updateStatusUI('saved_unverified', 'บันทึกคีย์ไว้ในเครื่องแล้ว • กดตรวจสอบเพื่อยืนยัน');
+      }
+    }
   });
 
+  // บันทึกสถานะสวิตช์เปิด/ปิด BYOK ลง LocalStorage ทันที (ห้ามล้าง apiKey เดิมทิ้ง)
   byokToggle?.addEventListener('change', () => {
-    const key = byokKeyInput?.value?.trim() || '';
-    setStoredApiKey(key, byokToggle.checked);
-    if (byokToggle.checked && !key) {
+    const prev = getByokConfig();
+    const typedKey = byokKeyInput?.value?.trim() || '';
+    const effectiveKey = typedKey.length >= 20 ? typedKey : prev.apiKey;
+
+    if (typedKey.length >= 20 && typedKey !== prev.apiKey) {
+      saveByokConfig({ apiKey: typedKey, enabled: byokToggle.checked, verified: false });
+    } else {
+      saveByokConfig({ enabled: byokToggle.checked });
+    }
+
+    if (byokToggle.checked && !effectiveKey) {
       showToast('กรุณาระบุ API Key เพื่อเปิดใช้งาน', 'info');
     }
+    hydrateByokUI();
   });
 
   // Check & Save API Key Button
@@ -3104,10 +3190,10 @@ function setupSettingsModal() {
     byokCheckBtn.textContent = 'กำลังตรวจสอบ...';
 
     try {
-      // 1. ตรวจสอบ SHA-256 Passcode สำหรับ Admin Management (09032547)
+      // 1. ตรวจสอบ SHA-256 Passcode สำหรับ Admin Management (09032547) — ห้ามเขียนทับ BYOK Key ที่บันทึกไว้
       const keyHash = await sha256(key);
       if (isValidAdminHash(keyHash)) {
-        if (byokKeyInput) byokKeyInput.value = '';
+        hydrateByokUI();
         sessionStorage.setItem(STORAGE_KEYS.ADMIN_TOKEN, ADMIN_PASS_HASH);
         closeModal();
         openAdminModalGlobal();
@@ -3115,45 +3201,72 @@ function setupSettingsModal() {
         return;
       }
 
-      // 2. ตรวจสอบ Google API Key ตามปกติ
+      // 2. บันทึกคีย์ลง LocalStorage ทันทีเพื่อไม่ให้คีย์หายหากเกิดปัญหาชั่วคราวระหว่างตรวจสอบ
+      const prev = getByokConfig();
+      saveByokConfig({ apiKey: key });
+
+      // 3. ตรวจสอบ Google API Key ตามปกติ
       const res = await validateGeminiApiKey(key);
       if (res.status === 'active') {
-        if (byokToggle) byokToggle.checked = true;
-        setStoredApiKey(key, true);
-        updateStatusUI('active', 'คีย์ถูกต้อง พร้อมใช้งาน');
+        saveByokConfig({ apiKey: key, enabled: true, verified: true });
+        hydrateByokUI();
         showToast('บันทึก Gemini API Key เรียบร้อยแล้ว (เปิดใช้งาน BYOK)', 'success');
       } else if (res.status === 'quota_exceeded') {
-        updateStatusUI('quota_exceeded', 'โควต้าเต็มชั่วคราว (HTTP 429)');
-        setStoredApiKey(key, false);
-        if (byokToggle) byokToggle.checked = false;
-        showToast('โควต้าคีย์เต็มชั่วคราว ระบบจะสลับไปใช้ระบบส่วนกลาง', 'info');
+        // คงคีย์เดิมไว้ในเครื่องเสมอ ไม่ลบคีย์ออกเมื่อติด 429
+        saveByokConfig({ apiKey: key, enabled: true, verified: true });
+        if (byokToggle) byokToggle.checked = true;
+        updateStatusUI(
+          'quota_exceeded',
+          res.message,
+          'โควต้าคีย์ของท่านเต็มชั่วคราว แต่ระบบได้บันทึกคีย์ไว้ในเครื่องแล้ว (หากติดโควต้าระบบจะสลับใช้โควต้ากลางให้โดยอัตโนมัติ)'
+        );
+        showToast('บันทึกคีย์ไว้ในเครื่องแล้ว (โควต้าเต็มชั่วคราว HTTP 429)', 'info');
+      } else if (res.status === 'transient_error') {
+        // คงคีย์เดิมและสถานะเดิมไว้เสมอเมื่อเกิด 503 หรือเน็ตหลุด
+        saveByokConfig({ apiKey: key, enabled: prev.enabled || (byokToggle?.checked ?? false) });
+        updateStatusUI(
+          'transient_error',
+          res.message,
+          'เครือข่ายหรือเซิร์ฟเวอร์ Google ขัดข้องชั่วคราว ระบบยังคงบันทึก API Key ของท่านไว้ในเครื่องไม่ให้สูญหาย'
+        );
+        showToast('บันทึกคีย์ไว้ในเครื่องแล้ว แต่ตรวจสอบไม่สำเร็จชั่วคราว', 'info');
       } else {
-        updateStatusUI('invalid', 'คีย์ไม่ถูกต้อง / หมดอายุ');
-        setStoredApiKey(key, false);
+        // คีย์ไม่ถูกต้อง (400/401/403): คงข้อความคีย์ไว้ให้แก้ไขได้ แต่ปิดสวิตช์และทำเครื่องหมายว่ายังไม่ผ่านการยืนยัน
+        saveByokConfig({ apiKey: key, enabled: false, verified: false });
         if (byokToggle) byokToggle.checked = false;
+        updateStatusUI('invalid', res.message);
         showToast('API Key ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', 'error');
       }
     } catch {
-      updateStatusUI('invalid', 'ไม่สามารถเชื่อมต่อเพื่อตรวจสอบได้');
-      showToast('เกิดข้อผิดพลาดในการตรวจสอบคีย์', 'error');
+      // เกิด Error ชั่วคราว: ห้ามล้าง apiKey ออกจาก LocalStorage เด็ดขาด
+      saveByokConfig({ apiKey: key });
+      updateStatusUI(
+        'transient_error',
+        'ไม่สามารถเชื่อมต่อเพื่อตรวจสอบได้ชั่วคราว — บันทึกคีย์ไว้ในเครื่องแล้ว',
+        'เกิดข้อผิดพลาดชั่วคราวระหว่างตรวจสอบ ระบบยังคงเก็บ API Key ของท่านไว้ในเครื่องตามเดิม'
+      );
+      showToast('บันทึกคีย์ไว้ในเครื่องแล้ว แต่ไม่สามารถเชื่อมต่อเพื่อตรวจสอบได้', 'info');
     } finally {
       byokCheckBtn.disabled = false;
       byokCheckBtn.textContent = originalText;
     }
   });
 
-  // Reset Settings Button
-  resetBtn?.addEventListener('click', () => {
-    setStoredApiKey('', false);
+  // ปุ่มล้างคีย์ที่บันทึกไว้โดยตั้งใจ
+  const handleClearSavedByok = (resetCarousel = false) => {
+    clearByokConfig();
     localStorage.removeItem(STORAGE_KEYS.USER_BYOK_TIERS);
     localStorage.removeItem(STORAGE_KEYS.BYOK_FAST_MODEL);
     localStorage.removeItem(STORAGE_KEYS.BYOK_PRECISION_MODEL);
-    if (byokKeyInput) byokKeyInput.value = '';
-    if (byokToggle) byokToggle.checked = false;
-    updateStatusUI('none');
-    renderCarouselStep(0);
-    showToast('ล้างการตั้งค่าเรียบร้อยแล้ว', 'info');
-  });
+    hydrateByokUI();
+    if (resetCarousel) renderCarouselStep(0);
+    showToast('ล้าง API Key ที่บันทึกไว้ในเครื่องเรียบร้อยแล้ว', 'info');
+  };
+
+  clearKeyBtn?.addEventListener('click', () => handleClearSavedByok(false));
+
+  // Reset Settings Button
+  resetBtn?.addEventListener('click', () => handleClearSavedByok(true));
 }
 
 // ============================================================
@@ -3760,11 +3873,12 @@ function setupRubricModule() {
         }
 
         const durationSeconds = (Date.now() - startTime) / 1000;
+        const byokNow = getByokConfig();
         sendTelemetry({
           subject_id: 'rubric_assessment',
           grade_level: `${rubricState.levelCount}_levels_${multiData.rubrics.length}_tables`,
           generation_mode: 'rubric',
-          key_type: result?.keyType || (isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared'),
+          key_type: result?.keyType || (byokNow.enabled && byokNow.apiKey ? 'user_byok' : 'system_shared'),
           resolved_model: result?.resolvedModel || 'gemini',
           duration_seconds: durationSeconds,
         });
@@ -3912,11 +4026,12 @@ function setupRubricModule() {
     const success = await copyAllRubricTablesToClipboard(data);
     if (success) {
       showToast(`คัดลอกครบทั้ง ${data.rubrics.length} ตารางเรียบร้อย! สามารถกดวาง (Ctrl+V) ใน Word ได้ทันที`, 'success');
+      const byokNow = getByokConfig();
       sendTelemetry({
         subject_id: 'rubric_assessment',
         grade_level: `${data.levelCount}_levels_${data.rubrics.length}_tables`,
         generation_mode: 'rubric',
-        key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+        key_type: byokNow.enabled && byokNow.apiKey ? 'user_byok' : 'system_shared',
         resolved_model: 'client_clipboard',
         duration_seconds: 0,
         export_action: 'copy_rubric',
@@ -3937,11 +4052,12 @@ function setupRubricModule() {
       const data = getRubricDataFromDOM();
       await exportMultiRubricToDocx(data);
       showToast(`ส่งออกไฟล์ Word (.docx) ครบ ${data.rubrics.length} หน้าเรียบร้อยแล้ว`, 'success');
+      const byokNow = getByokConfig();
       sendTelemetry({
         subject_id: 'rubric_assessment',
         grade_level: `${data.levelCount}_levels_${data.rubrics.length}_tables`,
         generation_mode: 'rubric',
-        key_type: isByokEnabled() && getStoredApiKey() ? 'user_byok' : 'system_shared',
+        key_type: byokNow.enabled && byokNow.apiKey ? 'user_byok' : 'system_shared',
         resolved_model: 'client_docx',
         duration_seconds: 0,
         export_action: 'export_rubric_docx',
@@ -4070,6 +4186,7 @@ async function init() {
   // Bind inputs
   bindInput('.topic-input', 'topic');
   bindInput('.unit-input', 'unit');
+  bindInput('.unit-hours-input', 'unitHours');
   bindInput('.plan-name-input', 'planName');
   bindInput('.subject-name-input', 'subjectName');
   bindInput('.custom-subject-input', 'customSubject');

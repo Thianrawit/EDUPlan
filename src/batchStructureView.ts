@@ -9,17 +9,22 @@
  * ============================================================
  */
 
-import { isByokEnabled, getStoredApiKey } from './gemini';
+import { getByokConfig } from './gemini';
 import { formatActivitiesToHtml } from './templates';
 import {
   buildFullPlanHtml,
   buildFullPlanPlainText,
   copyRichText,
+  formatCombinedLearningObjectives,
+  parseCombinedLearningObjectivesToKpa,
   getHeaderDisplayValues,
+  normalizeEvaluationRows,
   getSectionCopyContent,
 } from './exporter';
 import type { EvaluationRow, LessonPlanData } from './types';
 import {
+  isSpecialNonUnitPlan,
+  normalizeUnitHoursValue,
   parseCourseStructureDocx,
   splitKpaObjectives,
   type CourseStructureBatchJob,
@@ -91,6 +96,10 @@ class BatchStructureController {
           p.status = 'idle';
           normalized = true;
         }
+        if (!p.unitHours) {
+          p.unitHours = '......';
+          normalized = true;
+        }
         if ((!p.p_objective || p.p_objective === '-') && (!p.a_objective || p.a_objective === '-') && p.k_objective && p.k_objective !== '-') {
           const split = splitKpaObjectives(p.k_objective);
           if (split.p || split.a) {
@@ -111,12 +120,16 @@ class BatchStructureController {
     this.renderWorkspace();
   }
 
+  private hasActiveByok(): boolean {
+    const cfg = getByokConfig();
+    return cfg.enabled && Boolean(cfg.apiKey);
+  }
+
   /**
    * ตรวจสอบสิทธิ์ BYOK ก่อนเข้าใช้งาน (Strict BYOK Gatekeeper)
    */
   public checkByokAndEnter(): void {
-    const hasByok = isByokEnabled() && Boolean(getStoredApiKey());
-    if (!hasByok) {
+    if (!this.hasActiveByok()) {
       this.openByokGatekeeperModal();
       return;
     }
@@ -570,6 +583,16 @@ class BatchStructureController {
             ? 'border-red-300 bg-red-50/10'
             : 'border-slate-200 bg-white';
 
+    const hasNumericUnitHours = Boolean(plan.unitHours && !/^[\s.…\-_–—]+$/.test(plan.unitHours));
+    const unitDisplayLabel = (() => {
+      const u = (plan.unit || '').trim();
+      if (!u) return 'หน่วยการเรียนรู้';
+      if (isSpecialNonUnitPlan(u, plan.topic) || /^หน่วย(?:การเรียนรู้)?/i.test(u)) {
+        return u;
+      }
+      return `หน่วยการเรียนรู้ที่ ${u}`;
+    })();
+
     return `
       <div data-bs-plan-card="${plan.id}" class="rounded-2xl border ${cardBorder} p-4 sm:p-5 transition-all hover:shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div class="flex items-start gap-3.5 min-w-0 flex-1">
@@ -586,7 +609,10 @@ class BatchStructureController {
                 แผนที่ ${plan.planNumber}
               </span>
               <span class="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-lg">
-                ${escapeHtml(plan.weekLabel)} • ${plan.hours} ชั่วโมง
+                ${escapeHtml(plan.weekLabel)} • ${plan.hours} ชม./แผน
+              </span>
+              <span class="text-xs font-semibold ${hasNumericUnitHours ? 'text-indigo-700 bg-indigo-50 border border-indigo-200/80' : 'text-slate-500 bg-slate-50 border border-slate-200'} px-2.5 py-0.5 rounded-lg whitespace-nowrap">
+                ชั่วโมงต่อหน่วย: ${escapeHtml(plan.unitHours || '......')} ชม.
               </span>
               <span class="text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 rounded-lg truncate max-w-[260px]" title="${escapeHtml(plan.indicators)}">
                 ตัวชี้วัด: ${escapeHtml(indShort)}
@@ -597,8 +623,8 @@ class BatchStructureController {
             <h3 class="text-sm sm:text-base font-bold text-slate-900 leading-snug">
               ${escapeHtml(plan.topic)}
             </h3>
-            <p class="text-xs text-slate-500 truncate">
-              ${escapeHtml(plan.unit)} • วิธีสอน: ${escapeHtml(plan.teaching_method || 'Active Learning')}
+            <p class="text-xs text-slate-600 truncate" title="${escapeHtml(unitDisplayLabel)}">
+              <span class="font-semibold text-slate-700">${escapeHtml(unitDisplayLabel)}</span> • วิธีสอน: ${escapeHtml(plan.teaching_method || 'Active Learning')}
             </p>
             ${
               plan.status === 'error' && plan.errorMessage
@@ -736,7 +762,7 @@ class BatchStructureController {
       return;
     }
 
-    if (!isByokEnabled() || !getStoredApiKey()) {
+    if (!this.hasActiveByok()) {
       this.openByokGatekeeperModal();
       return;
     }
@@ -816,7 +842,7 @@ class BatchStructureController {
 
       const genOneBtn = target.closest<HTMLElement>('[data-bs-gen-one]');
       if (genOneBtn) {
-        if (!isByokEnabled() || !getStoredApiKey()) {
+        if (!this.hasActiveByok()) {
           this.openByokGatekeeperModal();
           return;
         }
@@ -935,7 +961,7 @@ class BatchStructureController {
       }
 
       if (action === 'generate-selected') {
-        if (!isByokEnabled() || !getStoredApiKey()) {
+        if (!this.hasActiveByok()) {
           this.openByokGatekeeperModal();
           return;
         }
@@ -1043,18 +1069,22 @@ class BatchStructureController {
             </div>
           </div>
 
-          <!-- 2. หน่วยการเรียนรู้, ชื่อเรื่อง, จำนวนชั่วโมง -->
+          <!-- 2. หน่วยการเรียนรู้, ชั่วโมงต่อหน่วย, ชื่อเรื่อง, จำนวนชั่วโมงต่อแผน -->
           <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
             <div class="md:col-span-4">
               <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">2. หน่วยการเรียนรู้</label>
               <input type="text" id="insp-unit" value="${escapeHtml(plan.unit)}" class="form-input-clean w-full py-2.5 px-3.5 rounded-xl border border-slate-200 text-sm" />
             </div>
-            <div class="md:col-span-6">
+            <div class="md:col-span-2">
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">ชั่วโมงต่อหน่วย</label>
+              <input type="text" id="insp-unit-hours" inputmode="numeric" value="${escapeHtml(plan.unitHours && plan.unitHours !== '......' ? plan.unitHours : '')}" placeholder="เช่น 6" class="form-input-clean w-full py-2.5 px-3 rounded-xl border border-slate-200 text-sm font-bold text-center" />
+            </div>
+            <div class="md:col-span-4">
               <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">ชื่อเรื่อง / ชื่อแผน</label>
               <input type="text" id="insp-topic" value="${escapeHtml(plan.topic)}" class="form-input-clean w-full py-2.5 px-3.5 rounded-xl border border-slate-200 text-sm" />
             </div>
             <div class="md:col-span-2">
-              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">จำนวนชั่วโมง</label>
+              <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5 whitespace-nowrap">ชั่วโมงต่อแผน</label>
               <input type="number" id="insp-hours" min="1" max="40" value="${plan.hours}" class="form-input-clean w-full py-2.5 px-3 rounded-xl border border-slate-200 text-sm font-bold text-center" />
             </div>
           </div>
@@ -1119,6 +1149,7 @@ class BatchStructureController {
       plan.standards = (modal.querySelector<HTMLTextAreaElement>('#insp-standards')?.value || '').trim() || '-';
       plan.indicators = (modal.querySelector<HTMLTextAreaElement>('#insp-indicators')?.value || '').trim() || '-';
       plan.unit = (modal.querySelector<HTMLInputElement>('#insp-unit')?.value || '').trim() || plan.unit;
+      plan.unitHours = normalizeUnitHoursValue(modal.querySelector<HTMLInputElement>('#insp-unit-hours')?.value || '');
       plan.topic = (modal.querySelector<HTMLInputElement>('#insp-topic')?.value || '').trim() || plan.topic;
       plan.hours = Math.max(1, parseInt(modal.querySelector<HTMLInputElement>('#insp-hours')?.value || '1', 10) || 1);
       plan.k_objective = (modal.querySelector<HTMLTextAreaElement>('#insp-k')?.value || '').trim() || '-';
@@ -1128,6 +1159,10 @@ class BatchStructureController {
       plan.teaching_method = (modal.querySelector<HTMLTextAreaElement>('#insp-method')?.value || '').trim() || 'Active Learning';
       plan.media_resources = (modal.querySelector<HTMLTextAreaElement>('#insp-media')?.value || '').trim() || '-';
       plan.evaluation_method = (modal.querySelector<HTMLTextAreaElement>('#insp-eval')?.value || '').trim() || '-';
+
+      if (plan.generatedPlan) {
+        plan.generatedPlan = syncPlanHeaderWithJob(plan, job);
+      }
 
       await saveBatchJobToDb(job);
       this.updateDynamicPlanListUI(job);
@@ -1144,7 +1179,7 @@ class BatchStructureController {
     });
 
     modal.querySelector('#insp-btn-save-and-gen')?.addEventListener('click', async () => {
-      if (!isByokEnabled() || !getStoredApiKey()) {
+      if (!this.hasActiveByok()) {
         this.closeInspectorModal();
         this.openByokGatekeeperModal();
         return;
@@ -1202,52 +1237,27 @@ class BatchStructureController {
     const copyIconSvg =
       '<svg class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>';
 
-    const rows =
-      data.evaluation_rows && data.evaluation_rows.length > 0
-        ? data.evaluation_rows
-        : [
-            {
-              dimension: 'ด้านความรู้ (K)',
-              objective: data.k_objective,
-              method: 'ตรวจใบงาน',
-              tool: 'แบบประเมินใบงาน',
-              criteria: 'ผ่านเกณฑ์ร้อยละ 70 ขึ้นไป',
-            },
-            {
-              dimension: 'ด้านทักษะและกระบวนการ (P)',
-              objective: data.p_objective,
-              method: 'สังเกตพฤติกรรม',
-              tool: 'แบบประเมินทักษะกระบวนการ',
-              criteria: 'ผ่านเกณฑ์ระดับคุณภาพ 2 ขึ้นไป',
-            },
-            {
-              dimension: 'ด้านคุณลักษณะอันพึงประสงค์ (A)',
-              objective: data.a_objective,
-              method: 'สังเกตพฤติกรรม',
-              tool: 'แบบสังเกตคุณลักษณะ',
-              criteria: 'ผ่านเกณฑ์ระดับคุณภาพ 2 ขึ้นไป',
-            },
-          ];
+    const rows = normalizeEvaluationRows(data.evaluation_rows, data);
+    data.evaluation_rows = rows;
 
     const evalRowsHtml = rows
-      .map(
-        (r, idx) => `
+      .map((r, idx) => {
+        const objHtml = escapeHtml(r.objective || '-').replace(/\n/g, '<br/>');
+        const methodHtml = escapeHtml(r.method || '-').replace(/\n/g, '<br/>');
+        const toolHtml = escapeHtml(r.tool || '-').replace(/\n/g, '<br/>');
+        const criteriaHtml = escapeHtml(r.criteria || '-').replace(/\n/g, '<br/>');
+        return `
         <tr data-bs-eval-row="${idx}">
-          <td class="bs-eval-cell" contenteditable="true" data-field="objective" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
-            <strong>${escapeHtml(r.dimension)}</strong><br/>${escapeHtml(r.objective)}
+          <td style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
+            <div class="font-bold mb-1">${escapeHtml(r.dimension)}</div>
+            <div class="bs-eval-cell whitespace-pre-wrap" contenteditable="true" data-field="objective">${objHtml}</div>
           </td>
-          <td class="bs-eval-cell" contenteditable="true" data-field="method" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
-            ${escapeHtml(r.method)}
-          </td>
-          <td class="bs-eval-cell" contenteditable="true" data-field="tool" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
-            ${escapeHtml(r.tool)}
-          </td>
-          <td class="bs-eval-cell" contenteditable="true" data-field="criteria" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">
-            ${escapeHtml(r.criteria)}
-          </td>
+          <td class="bs-eval-cell whitespace-pre-wrap" contenteditable="true" data-field="method" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">${methodHtml}</td>
+          <td class="bs-eval-cell whitespace-pre-wrap" contenteditable="true" data-field="tool" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">${toolHtml}</td>
+          <td class="bs-eval-cell whitespace-pre-wrap" contenteditable="true" data-field="criteria" style="border: 1px solid #000; padding: 6px 8px; vertical-align: top;">${criteriaHtml}</td>
         </tr>
-      `
-      )
+      `;
+      })
       .join('');
 
     modal.innerHTML = `
@@ -1284,34 +1294,37 @@ class BatchStructureController {
         <!-- Scrollable A4 Paper -->
         <div class="flex-1 overflow-y-auto pb-4">
           <div id="bs-a4-sheet-container" class="a4-paper bg-white mx-auto shadow-xl border border-slate-300 p-6 sm:p-10" style="font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif !important; font-size: 16pt; line-height: 1.5; color: #000000;">
-            <div class="plan-header pb-4 mb-4" style="border-bottom: 2px dashed #94a3b8;">
-              <h1 class="text-2xl font-bold mb-3 text-center" style="font-size: 20pt; text-align: center; color: #000000;">
+            <div class="plan-header pb-3 mb-4">
+              <h1 class="font-bold mb-2 text-center" style="font-size: 18pt; text-align: center; color: #000000;">
                 แผนจัดการเรียนรู้
               </h1>
-              <table style="width: 100%; border-collapse: collapse; border: none; font-size: 16pt; color: #000000; margin-bottom: 6px;">
+              <table style="width: 100%; border-collapse: collapse; border: none; font-size: 16pt; color: #000000; margin-bottom: 4px;">
                 <tbody>
                   <tr>
-                    <td style="border: none; padding: 2px 0; text-align: left; font-weight: bold; width: 60%;">${escapeHtml(h.courseText)}</td>
-                    <td style="border: none; padding: 2px 0; text-align: right; font-weight: bold; width: 40%;">${escapeHtml(h.gradeText)}</td>
+                    <td style="border: none; padding: 2px 0; text-align: left; width: 60%;">${escapeHtml(h.row1Left)}</td>
+                    <td style="border: none; padding: 2px 0; text-align: right; width: 40%;">${escapeHtml(h.row1Right)}</td>
                   </tr>
                   <tr>
-                    <td style="border: none; padding: 2px 0; text-align: left; font-weight: bold; width: 60%;">${escapeHtml(h.unitText)}</td>
-                    <td style="border: none; padding: 2px 0; text-align: right; width: 40%;">&nbsp;</td>
+                    <td style="border: none; padding: 2px 0; text-align: left; width: 60%;">${escapeHtml(h.row2Left)}</td>
+                    <td style="border: none; padding: 2px 0; text-align: right; width: 40%;">${escapeHtml(h.row2Right)}</td>
                   </tr>
                   <tr>
-                    <td style="border: none; padding: 2px 0; text-align: left; font-weight: bold; width: 60%;">${escapeHtml(h.planText)}</td>
-                    <td style="border: none; padding: 2px 0; text-align: right; font-weight: bold; width: 40%;">${escapeHtml(h.hoursText)}</td>
+                    <td style="border: none; padding: 2px 0; text-align: left; width: 60%;">${escapeHtml(h.row3Left)}</td>
+                    <td style="border: none; padding: 2px 0; text-align: right; width: 40%;">${escapeHtml(h.row3Right)}</td>
                   </tr>
                   <tr>
-                    <td style="border: none; padding: 2px 0; text-align: left; font-weight: bold; width: 60%;">${escapeHtml(h.subjectText)}</td>
-                    <td style="border: none; padding: 2px 0; text-align: right; font-weight: bold; width: 40%;">${escapeHtml(h.semesterText)}</td>
+                    <td style="border: none; padding: 2px 0; text-align: left; width: 60%;">${escapeHtml(h.row4Left)}</td>
+                    <td style="border: none; padding: 2px 0; text-align: right; width: 40%;">${escapeHtml(h.row4Right)}</td>
                   </tr>
                   <tr>
-                    <td style="border: none; padding: 2px 0; text-align: left; width: 60%;">${escapeHtml(h.dateFullText)}</td>
-                    <td style="border: none; padding: 2px 0; text-align: right; width: 40%;">${escapeHtml(h.schoolText)}</td>
+                    <td style="border: none; padding: 2px 0; text-align: left; width: 60%;">${escapeHtml(h.row5Left)}</td>
+                    <td style="border: none; padding: 2px 0; text-align: right; width: 40%;">${escapeHtml(h.row5Right)}</td>
                   </tr>
                 </tbody>
               </table>
+              <div class="text-slate-400 select-none text-xs overflow-hidden whitespace-nowrap" style="letter-spacing: 1px; text-align: center;">
+                ……………………………………………………………………………………………………………………………………………………
+              </div>
             </div>
 
             <div class="space-y-4">
@@ -1342,17 +1355,13 @@ class BatchStructureController {
                 <div class="whitespace-pre-wrap pl-3" contenteditable="true" data-bs-field="concept">${escapeHtml(data.concept)}</div>
               </div>
 
-              <!-- 4. จุดประสงค์รายวิชา -->
+              <!-- 4. จุดประสงค์การเรียนรู้ -->
               <div class="section-card bg-white p-3 rounded-lg border border-slate-200">
                 <div class="flex items-center justify-between border-b border-slate-200 pb-1 mb-2">
-                  <h3 class="font-bold text-slate-900" style="font-size: 16pt;">4. จุดประสงค์รายวิชา</h3>
+                  <h3 class="font-bold text-slate-900" style="font-size: 16pt;">4. จุดประสงค์การเรียนรู้</h3>
                   <button type="button" class="bs-copy-sec-btn text-xs bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 px-2.5 py-1 rounded border border-slate-200 flex items-center gap-1 cursor-pointer" data-sec="4">${copyIconSvg} คัดลอกหัวข้อนี้</button>
                 </div>
-                <div class="pl-3 space-y-2">
-                  <div><span class="font-bold">ความรู้ (K):</span><div class="whitespace-pre-wrap pl-2" contenteditable="true" data-bs-field="k_objective">${escapeHtml(data.k_objective)}</div></div>
-                  <div><span class="font-bold">ทักษะและกระบวนการ (P):</span><div class="whitespace-pre-wrap pl-2" contenteditable="true" data-bs-field="p_objective">${escapeHtml(data.p_objective)}</div></div>
-                  <div><span class="font-bold">คุณลักษณะอันพึงประสงค์ (A):</span><div class="whitespace-pre-wrap pl-2" contenteditable="true" data-bs-field="a_objective">${escapeHtml(data.a_objective)}</div></div>
-                </div>
+                <div class="whitespace-pre-wrap pl-3" contenteditable="true" data-bs-combined-objectives="true">${escapeHtml(formatCombinedLearningObjectives(data).join('\n'))}</div>
               </div>
 
               <!-- 5. สาระการเรียนรู้ -->
@@ -1454,6 +1463,17 @@ class BatchStructureController {
     });
 
     // ซิงก์การแก้ไข contenteditable ลง IndexedDB ทันที
+    modal.querySelectorAll<HTMLElement>('[data-bs-combined-objectives]').forEach(el => {
+      el.addEventListener('blur', () => {
+        if (!plan.generatedPlan) return;
+        const parsedKpa = parseCombinedLearningObjectivesToKpa(el.innerText || '');
+        plan.generatedPlan.k_objective = parsedKpa.k_objective;
+        plan.generatedPlan.p_objective = parsedKpa.p_objective;
+        plan.generatedPlan.a_objective = parsedKpa.a_objective;
+        void saveBatchJobToDb(job);
+      });
+    });
+
     modal.querySelectorAll<HTMLElement>('[data-bs-field]').forEach(el => {
       el.addEventListener('blur', () => {
         const field = el.dataset.bsField as keyof LessonPlanData;
@@ -1479,6 +1499,9 @@ class BatchStructureController {
     // ปุ่มคัดลอกแยกหัวข้อ 1-11
     modal.querySelectorAll<HTMLElement>('.bs-copy-sec-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
+        if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+          document.activeElement.blur();
+        }
         const secNum = parseInt(btn.dataset.sec || '1', 10);
         const content = getSectionCopyContent(secNum, plan.generatedPlan!);
         const ok = await copyRichText(content.html, content.text);
@@ -1513,6 +1536,9 @@ class BatchStructureController {
 
     // ปุ่มคัดลอกทั้งแผน
     modal.querySelector('#bs-a4-copy-all')?.addEventListener('click', async () => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+        document.activeElement.blur();
+      }
       const synced = syncPlanHeaderWithJob(plan, job);
       const html = buildFullPlanHtml(synced);
       const plain = buildFullPlanPlainText(synced);
@@ -1525,6 +1551,9 @@ class BatchStructureController {
 
     // ปุ่มโหลด .docx
     modal.querySelector('#bs-a4-export-docx')?.addEventListener('click', async () => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+        document.activeElement.blur();
+      }
       try {
         await exportSingleBatchPlanDocx(job, plan);
         this.callbacks?.showToast(`ดาวน์โหลดแผนที่ ${plan.planNumber} (.docx) เรียบร้อยแล้ว`, 'success');

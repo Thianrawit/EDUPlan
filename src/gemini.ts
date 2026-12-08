@@ -67,42 +67,180 @@ export async function sha256(text: string): Promise<string> {
   return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-/**
- * ดึง API Key ส่วนตัวของผู้ใช้ (BYOK) จาก LocalStorage
- */
-export function getStoredApiKey(): string {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.BYOK_KEY)?.trim() || '';
-  } catch {
-    return '';
-  }
+/** Canonical LocalStorage Keys สำหรับ BYOK (Single Source of Truth) */
+export const BYOK_STORAGE_KEYS = {
+  ENABLED: 'EDUPLAN_BYOK_ENABLED',
+  API_KEY: 'EDUPLAN_BYOK_API_KEY',
+  VERIFIED: 'EDUPLAN_BYOK_VERIFIED',
+} as const;
+
+const LEGACY_BYOK_API_KEY_NAMES = [
+  'eduplan_user_api_key',
+  'byok_api_key',
+  'gemini_api_key',
+  'eduplan_api_key',
+] as const;
+
+const LEGACY_BYOK_ENABLED_NAMES = [
+  'eduplan_use_byok',
+  'byok_enabled',
+  'use_byok',
+] as const;
+
+const LEGACY_BYOK_VERIFIED_NAMES = [
+  'eduplan_byok_verified',
+  'byok_verified',
+] as const;
+
+export interface ByokConfig {
+  enabled: boolean;
+  apiKey: string;
+  verified: boolean;
 }
 
 /**
- * ตรวจสอบว่าผู้ใช้เปิดใช้งาน BYOK หรือไม่
+ * ศูนย์กลางอ่านค่า BYOK จาก LocalStorage พร้อม Auto-Migration จาก Key รุ่นเก่าทุกตัว
  */
-export function isByokEnabled(): boolean {
+export function getByokConfig(): ByokConfig {
   try {
-    return localStorage.getItem(STORAGE_KEYS.BYOK_ENABLED) === 'true';
-  } catch {
-    return false;
-  }
-}
+    let apiKey = localStorage.getItem(BYOK_STORAGE_KEYS.API_KEY);
+    let enabledRaw = localStorage.getItem(BYOK_STORAGE_KEYS.ENABLED);
+    let verifiedRaw = localStorage.getItem(BYOK_STORAGE_KEYS.VERIFIED);
 
-/**
- * บันทึกค่า BYOK ลง LocalStorage
- */
-export function setStoredApiKey(key: string, enabled: boolean): void {
-  try {
-    if (key && key.trim()) {
-      localStorage.setItem(STORAGE_KEYS.BYOK_KEY, key.trim());
+    let migratedKey = false;
+    let migratedEnabled = false;
+
+    // 1. Auto-Migrate API Key จาก Key เก่าหาก Canonical Key ยังไม่มีค่า
+    if (apiKey === null || !apiKey.trim()) {
+      for (const legacyKey of LEGACY_BYOK_API_KEY_NAMES) {
+        const val = localStorage.getItem(legacyKey);
+        if (val && val.trim()) {
+          apiKey = val.trim();
+          localStorage.setItem(BYOK_STORAGE_KEYS.API_KEY, apiKey);
+          migratedKey = true;
+          break;
+        }
+      }
     } else {
-      localStorage.removeItem(STORAGE_KEYS.BYOK_KEY);
+      apiKey = apiKey.trim();
     }
-    localStorage.setItem(STORAGE_KEYS.BYOK_ENABLED, enabled ? 'true' : 'false');
+
+    // 2. Auto-Migrate สถานะเปิด/ปิด BYOK จาก Key เก่าหาก Canonical Key ยังไม่มีค่า
+    if (enabledRaw === null) {
+      for (const legacyEnabled of LEGACY_BYOK_ENABLED_NAMES) {
+        const val = localStorage.getItem(legacyEnabled);
+        if (val !== null) {
+          const normalized = val === 'true' || val === '1' ? 'true' : 'false';
+          enabledRaw = normalized;
+          localStorage.setItem(BYOK_STORAGE_KEYS.ENABLED, normalized);
+          migratedEnabled = true;
+          break;
+        }
+      }
+    }
+
+    // 3. Auto-Migrate สถานะ Verified จาก Key เก่า (หรืออนุมานจากคีย์เก่าที่เคยเปิดใช้งานอยู่)
+    if (verifiedRaw === null) {
+      for (const legacyVer of LEGACY_BYOK_VERIFIED_NAMES) {
+        const val = localStorage.getItem(legacyVer);
+        if (val !== null) {
+          verifiedRaw = val === 'true' || val === '1' ? 'true' : 'false';
+          localStorage.setItem(BYOK_STORAGE_KEYS.VERIFIED, verifiedRaw);
+          break;
+        }
+      }
+      if (verifiedRaw === null && Boolean(apiKey) && enabledRaw === 'true') {
+        verifiedRaw = 'true';
+        localStorage.setItem(BYOK_STORAGE_KEYS.VERIFIED, 'true');
+      }
+    }
+
+    // ล้าง Key เก่าทิ้งหลังย้ายเสร็จ เพื่อไม่ให้คืนชีพกลับมาหลังผู้ใช้กดล้างคีย์
+    if (migratedKey || migratedEnabled) {
+      for (const k of [...LEGACY_BYOK_API_KEY_NAMES, ...LEGACY_BYOK_ENABLED_NAMES, ...LEGACY_BYOK_VERIFIED_NAMES]) {
+        localStorage.removeItem(k);
+      }
+    }
+
+    return {
+      enabled: enabledRaw === 'true',
+      apiKey: (apiKey || '').trim(),
+      verified: verifiedRaw === 'true',
+    };
+  } catch {
+    return { enabled: false, apiKey: '', verified: false };
+  }
+}
+
+/**
+ * บันทึกค่า BYOK ลง Canonical LocalStorage Keys แบบ Partial (ไม่อัปเดตทับฟิลด์ที่ไม่ได้ส่งมา)
+ */
+export function saveByokConfig(partial: Partial<ByokConfig>): void {
+  try {
+    if (partial.apiKey !== undefined) {
+      const clean = String(partial.apiKey).trim();
+      if (clean) {
+        localStorage.setItem(BYOK_STORAGE_KEYS.API_KEY, clean);
+      } else {
+        localStorage.removeItem(BYOK_STORAGE_KEYS.API_KEY);
+      }
+      // ล้างคีย์เก่าเพื่อคง Single Source of Truth
+      for (const legacyKey of LEGACY_BYOK_API_KEY_NAMES) {
+        localStorage.removeItem(legacyKey);
+      }
+    }
+    if (partial.enabled !== undefined) {
+      localStorage.setItem(BYOK_STORAGE_KEYS.ENABLED, partial.enabled ? 'true' : 'false');
+      for (const legacyEnabled of LEGACY_BYOK_ENABLED_NAMES) {
+        localStorage.removeItem(legacyEnabled);
+      }
+    }
+    if (partial.verified !== undefined) {
+      localStorage.setItem(BYOK_STORAGE_KEYS.VERIFIED, partial.verified ? 'true' : 'false');
+      for (const legacyVer of LEGACY_BYOK_VERIFIED_NAMES) {
+        localStorage.removeItem(legacyVer);
+      }
+    }
+  } catch {
+    // ignore storage quota/privacy errors
+  }
+}
+
+/**
+ * ล้างค่า BYOK ทั้ง Canonical และ Legacy Keys ออกจากเครื่องโดยตั้งใจ
+ */
+export function clearByokConfig(): void {
+  try {
+    localStorage.removeItem(BYOK_STORAGE_KEYS.ENABLED);
+    localStorage.removeItem(BYOK_STORAGE_KEYS.API_KEY);
+    localStorage.removeItem(BYOK_STORAGE_KEYS.VERIFIED);
+    for (const k of [...LEGACY_BYOK_API_KEY_NAMES, ...LEGACY_BYOK_ENABLED_NAMES, ...LEGACY_BYOK_VERIFIED_NAMES]) {
+      localStorage.removeItem(k);
+    }
   } catch {
     // ignore
   }
+}
+
+/**
+ * ดึง API Key ส่วนตัวของผู้ใช้ (BYOK) จากศูนย์กลาง LocalStorage
+ */
+export function getStoredApiKey(): string {
+  return getByokConfig().apiKey;
+}
+
+/**
+ * ตรวจสอบว่าผู้ใช้เปิดใช้งาน BYOK หรือไม่จากศูนย์กลาง LocalStorage
+ */
+export function isByokEnabled(): boolean {
+  return getByokConfig().enabled;
+}
+
+/**
+ * บันทึกค่า BYOK ลง LocalStorage (Backward-Compatible Wrapper)
+ */
+export function setStoredApiKey(key: string, enabled: boolean): void {
+  saveByokConfig({ apiKey: key, enabled });
 }
 
 /**
@@ -238,9 +376,10 @@ export function markModelQuotaLimited(modelId: string): void {
 
 /**
  * ตรวจสอบความถูกต้องและสถานะโควต้าของ Gemini API Key (BYOK)
+ * แยก Error ชั่วคราว (429 / 503 / Network) ออกจากคีย์ไม่ถูกต้อง (400 / 401 / 403) ชัดเจน
  */
 export async function validateGeminiApiKey(apiKey: string): Promise<{
-  status: 'active' | 'quota_exceeded' | 'invalid';
+  status: 'active' | 'quota_exceeded' | 'transient_error' | 'invalid';
   message: string;
 }> {
   const cleanKey = (apiKey || '').trim();
@@ -250,28 +389,35 @@ export async function validateGeminiApiKey(apiKey: string): Promise<{
 
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${cleanKey}`
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cleanKey)}`
     );
 
     if (res.ok) {
-      return { status: 'active', message: 'พร้อมใช้งาน (Active)' };
+      return { status: 'active', message: 'บันทึกคีย์ไว้ในเครื่องแล้ว • พร้อมใช้งาน' };
     }
 
     if (res.status === 429) {
       return {
         status: 'quota_exceeded',
-        message: 'โควต้าเต็มชั่วคราว (HTTP 429)',
+        message: 'โควต้าเต็มชั่วคราว (HTTP 429) — บันทึกคีย์ไว้ในเครื่องแล้ว',
+      };
+    }
+
+    if (res.status === 503 || res.status >= 500) {
+      return {
+        status: 'transient_error',
+        message: `เซิร์ฟเวอร์ Google หนาแน่นชั่วคราว (HTTP ${res.status}) — บันทึกคีย์ไว้ในเครื่องแล้ว`,
       };
     }
 
     return {
       status: 'invalid',
-      message: `คีย์ไม่ถูกต้อง (HTTP ${res.status})`,
+      message: `คีย์ไม่ถูกต้องหรือถูกยกเลิก (HTTP ${res.status})`,
     };
   } catch (err: any) {
     return {
-      status: 'invalid',
-      message: `ไม่สามารถเชื่อมต่อเพื่อตรวจสอบได้ (${err?.message || 'Network error'})`,
+      status: 'transient_error',
+      message: `ไม่สามารถเชื่อมต่อตรวจสอบได้ชั่วคราว (${err?.message || 'Network error'}) — บันทึกคีย์ไว้ในเครื่องแล้ว`,
     };
   }
 }
@@ -596,8 +742,9 @@ export async function callGeminiByokFastOnly(
   maxTokens: number = 8192,
   responseMimeType?: string
 ): Promise<GeminiResult> {
-  const userKey = getStoredApiKey();
-  const byokActive = isByokEnabled() && Boolean(userKey);
+  const byok = getByokConfig();
+  const userKey = byok.apiKey;
+  const byokActive = byok.enabled && Boolean(userKey);
   if (!byokActive) {
     const err = new Error('ต้องเปิดใช้งาน Gemini API Key ส่วนตัว (BYOK) ก่อนใช้งานฟีเจอร์นี้');
     (err as any).code = 'BYOK_REQUIRED';
@@ -630,8 +777,9 @@ export async function callGemini(
   maxTokens: number = 8192,
   mode: 'kpa' | 'fast' | 'precision' = 'fast'
 ): Promise<GeminiResult> {
-  const userKey = getStoredApiKey();
-  const byokActive = isByokEnabled() && Boolean(userKey);
+  const byok = getByokConfig();
+  const userKey = byok.apiKey;
+  const byokActive = byok.enabled && Boolean(userKey);
 
   // 1. หากผู้ใช้เปิด BYOK ให้ยิงตรงก่อน
   if (byokActive) {
