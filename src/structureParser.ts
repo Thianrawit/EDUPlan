@@ -55,6 +55,8 @@ export interface CourseStructureBatchJob {
   teachingDate: string; // วันที่สอน (ค่าเริ่มต้น "………………………………")
   parseSource: 'template-match' | 'ai-fallback';
   plans: ExtractedPlanItem[];
+  notificationDismissed?: boolean; // บันทึกสถานะการกดปิด Floating Status Bar ถาวร
+  lastFinishedAt?: number; // เวลาที่คิวสร้างแผนเสร็จสิ้นล่าสุด
 }
 
 export interface SavedHeaderDefaults {

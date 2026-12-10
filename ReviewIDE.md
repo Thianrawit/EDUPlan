@@ -1,3 +1,51 @@
+# บันทึกการปรับปรุงคำสั่งผลลัพธ์ Direct `.docx` ใน `src/promptCopyBuilder.ts` (ReviewIDE.md)
+- วันที่และเวลา: 2026-12-11 03:16 (UTC+7)
+- **ไฟล์ที่แก้ไข:** `src/promptCopyBuilder.ts` (`buildStandaloneLessonPlanPrompt`)
+  - เปลี่ยนคำสั่งรูปแบบผลลัพธ์ (ข้อ 6) และประโยคนำ จากเดิมที่ให้ตอบเป็นข้อความคัดลอกวาง Word เป็น **Direct `.docx` Output Instruction**:
+    - สั่งให้ AI ปลายทางสร้างและส่งออกไฟล์ Microsoft Word (`.docx`) ให้ดาวน์โหลดโดยตรงทันที ชื่อไฟล์ `แผนการจัดการเรียนรู้_<ชื่อเรื่อง>.docx` (ทำความสะอาดอักขระต้องห้ามจากชื่อเรื่องอัตโนมัติ)
+    - ระบุสเปคการจัดหน้าครบถ้วน: กระดาษ **A4 แนวตั้ง** ขอบ 1 นิ้วทุกด้าน, ฟอนต์ **`TH SarabunPSK`** ทั้งฉบับ (หัวเรื่อง `"แผนการจัดการเรียนรู้"` 18pt ตัวหนากึ่งกลาง, หัวข้อ 1–11 16pt ตัวหนา, เนื้อหา/ตาราง 16pt ตัวปกติ), ตารางหัวแผน **5 แถว × 2 คอลัมน์ แบบไร้เส้นขอบ**, ตารางข้อ 9 จำนวน 4 คอลัมน์ ล็อก 3 แถว (K, P, A) มีเส้นขอบสีดำชัดเจน, และข้อ 11 บันทึกหลังสอนพร้อมตารางลงชื่อชิดขวา
+    - เพิ่ม **Strict Anti-Hallucination & Fallback Rule**: ห้ามตอบเป็น JSON, ห้ามส่งโค้ด Python เปล่าๆ มาให้รันเอง, ห้ามสร้างลิงก์ดาวน์โหลดปลอม — แสดงเนื้อหา 11 หัวข้อพร้อมตารางแทนเฉพาะกรณีที่แพลตฟอร์ม AI ไม่มีเครื่องมือสร้าง `.docx` เท่านั้น
+  - คงกฎ Zero-Emoji และการดึงข้อมูลครบทุกช่องจากฟอร์มสร้างแผนและ Batch Inspector (ช่องว่างใส่ `......`)
+- **ผลการตรวจสอบ:** `npx.cmd tsc --noEmit` + `npm.cmd run build` + `test_v6_1_all_tasks.ts` (รวม Zero-Emoji Audit และ Locked-File Audit) ผ่าน 100%
+
+---
+
+# บันทึกการอัปเกรด EduPlan AI Suite v6.1 Polish, Bug Fixes & Copy-Prompt Upgrade (ReviewIDE.md)
+- วันที่และเวลา: 2026-12-11 02:54 (UTC+7)
+- **ขอบเขตและกฎเหล็ก (100% Compliant):**
+  - ไม่แตะต้องไฟล์ล็อก: `public/data/curriculum.json`, `public/templates/Template_EDUPlan.docx`, `worker/worker.js` (`git diff` = 0 ไฟล์)
+  - Zero-Emoji Audit: 0 Unicode Emoji ในไฟล์ใหม่ `src/promptCopyBuilder.ts` และทุกบรรทัดที่เพิ่มในไฟล์แก้ไขทั้งหมด (ใช้ Vector Inline SVG สไตล์ Lucide ล้วน)
+  - Backward Compatibility: คงข้อมูลเดิมใน `eduplan_vault_db`, `eduplan_batch_structure_db`, `eduplan_classroom` และรองรับไฟล์โครงการระยะยาวเก่าที่มี `kObjective`/`pObjective`/`aObjective` ได้โดยไม่ Error
+
+## รายการแก้ไขครบทั้ง 6 งาน
+1. **งานที่ 1 — แก้บั๊กแถบแจ้งเตือน Batch ค้างไม่ยอมปิด (`src/structureParser.ts`, `src/batchQueue.ts`):**
+   - เพิ่มฟิลด์ `notificationDismissed?: boolean` และ `lastFinishedAt?: number` ใน `CourseStructureBatchJob`
+   - ผูกสถานะปิดถาวรทั้งใน IndexedDB (`eduplan_batch_structure_db`) และ `localStorage` (`eduplan_batch_dismissed_job`) ผ่าน `dismissBatchFloatingNotification()` และ `isBatchNotificationDismissed()`
+   - เมื่อคลิกปิด `✕` (`close-bar`) จะบันทึกปิดถาวรและซ่อนทันที แม้รีเฟรชหน้า เปลี่ยนเมนู หรือ Hydrate จาก DB ก็ไม่เด้งซ้ำอีก โดยรีเซ็ตเป็น `false` เฉพาะตอนเริ่มรันคิวงานใหม่ (`startBatchGeneration` ที่มีแผนรอสร้างจริง) หรือสร้าง Job ใหม่เท่านั้น
+2. **งานที่ 2 — ปุ่มเลือกทั้งหมด/เอาออกทั้งหมด + ขยาย Checkbox หน้าตัดเกรด (`src/classroom/components/GradingTab.ts`, `src/classroom/classroom.css`):**
+   - เพิ่มปุ่ม Bulk Toggle แยกอิสระ (`เลือกทั้งหมด` / `เอาออกทั้งหมด`) สำหรับทั้งคอลัมน์ **`รวมคิดเกรด`** (`data-bulk-inc`) และคอลัมน์ **`บังคับส่ง (ติด ร)`** (`data-bulk-req`) อัปเดตทั้ง `assignmentRules` และ `extraItems` ลง `eduplan_classroom` พร้อมคำนวณคะแนน/เกรดใหม่ทันที
+   - ขยาย Checkbox เป็น `20px × 20px` (`.cr-grade-checkbox`, `accent-color: #2563EB`) พร้อม Hitbox `.cr-grade-check-label` (`44px × 40px`) กดง่ายทั้งเมาส์และมือถือ
+   - เคารพสิทธิ์ RBAC เดิม (`if (!canEdit) return;` และปิดควบคุมสำหรับ `assistant` / `viewer`)
+3. **งานที่ 3 — เปลี่ยนคำหัวเอกสารเป็น `"แผนการจัดการเรียนรู้"` ทั้งระบบ (`index.html`, `src/exporter.ts`, `src/docx/lessonPlanDocx.ts`, `src/main.ts`, `src/batchStructureView.ts`, `src/vault/vaultViewer.ts`):**
+   - ปรับคำหัวกระดาษ, Rich-Text Copy, Plain-Text Copy, Section 0 Copy, `.docx` (ฟอนต์ `TH SarabunPSK` 18pt ตัวหนา กึ่งกลาง ทั้งแผนเดี่ยว/Batch `.zip`/Vault `.zip`), ชื่อไฟล์เริ่มต้น, และหน้าพรีวิว A4 ทุกจุดเป็น **`แผนการจัดการเรียนรู้`** 100%
+4. **งานที่ 4 — เพิ่มปุ่ม "สร้างเกณฑ์รูบริกจากแผนนี้ทันที" ในหน้าพรีวิว A4 ของ Batch (`src/batchStructureView.ts`):**
+   - เพิ่มปุ่ม `#bs-a4-send-rubric` (Lucide SVG Icon) บนแถบเครื่องมือหน้าต่างพรีวิว A4 ของ Batch
+   - ซิงก์ข้อความล่าสุดที่ครูแก้สดบน `contenteditable` ทั้งหมด (`syncLiveA4Edits`) + บันทึกลง IndexedDB -> ปิดหน้าต่างพรีวิว -> เรียก `triggerSendLessonPlanToRubric()` เปิดหน้ารูบริกพร้อมบริบทข้อ 9 + ข้อ 4 โดยไม่ยิง Gemini API อัตโนมัติ
+5. **งานที่ 5 — ตัดจุดประสงค์ K-P-A ระดับโครงการออกจากโมดูลโครงการระยะยาว คงเฉพาะรายแผนในส่วนที่ 3 (`src/types.ts`, `index.html`, `src/longTermModule.ts`, `src/longTermTemplates.ts`, `src/longTermExporter.ts`, `src/docx/longTermDocx.ts`, `src/vault/vaultViewer.ts`):**
+   - นำขั้นตอนกรอก K-P-A และปุ่ม "AI Draft K-P-A" ออกจากหน้าฟอร์มโครงการระยะยาว ปรับ Wizard จาก 10 ขั้นตอนเป็น 9 ขั้นตอนต่อเนื่องพร้อม Clamp `currentStep` สำหรับ Draft เก่า
+   - นำหัวข้อ `จุดประสงค์ด้านการเรียนรู้` (K/P/A ระดับโครงการ) ออกจากส่วนที่ 1 ทั้งหน้าพรีวิว A4, Copy Rich-Text/Plain-Text, แยกส่วนที่ 1, `.docx`, และ Vault Viewer (ส่วนที่ 1 จบที่ `รวม X ตัวชี้วัด` เท่านั้น; ไฟล์เก่าใน Vault ยังเปิดและส่งออกได้ปกติ)
+   - อัปเดต System Instruction, Prompt, JSON Schema และ Refine Prompt ใน `src/longTermTemplates.ts` ไม่สั่งสร้าง K-P-A ระดับโครงการ แต่กำชับให้สังเคราะห์ K-P-A รายแผนในตารางส่วนที่ 3 (`weeklyRows[].objectives`) ตาม `STRICT_KPA_RULES` (`นักเรียน...`, ไร้ `"และ"`) อย่างเคร่งครัด
+6. **งานที่ 6 — เพิ่มฟีเจอร์ "คัดลอก Prompt สร้างแผน" แบบไม่มี JSON Schema (`src/promptCopyBuilder.ts`, `index.html`, `src/main.ts`, `src/batchStructureView.ts`):**
+   - สร้าง `src/promptCopyBuilder.ts` (`buildStandaloneLessonPlanPrompt`, `buildStandalonePromptFromBatchItem`, `copyPromptToClipboard`, `openPromptPreviewModal`) ประกอบ Plain-Text Prompt ภาษาไทยครบ 11 หัวข้อมาตรฐานราชการ, หัวแผน 5 แถว `"แผนการจัดการเรียนรู้"`, กฎข้อ 4/7/9, ช่องว่างแทนด้วย `......` ไม่บล็อกการคัดลอก, และไม่มี JSON Schema / Code Block / Key ภาษาอังกฤษ
+   - เพิ่มปุ่ม **`คัดลอก Prompt สร้างแผน`** + **`ดูตัวอย่าง Prompt`** ท้ายแถบปุ่มสร้างแผนทั้งโหมด Wizard (`#btn-copy-prompt-wizard`, `#btn-preview-prompt-wizard`) และ All-in-One (`#btn-copy-prompt-aio`, `#btn-preview-prompt-aio`)
+   - เพิ่มปุ่ม **`คัดลอก Prompt แผนนี้`** + **`ดูตัวอย่าง`** ที่ Footer ของ Inspector Modal (`#bs-inspector-modal`) ดึงค่าสดจากช่องกรอกใน Inspector และใช้ได้แม้ไม่ได้เปิด BYOK
+
+## ผลการตรวจสอบและทดสอบ (Verification Results)
+- **TypeScript & Production Build:** `npx.cmd tsc --noEmit` + `npm.cmd run build` ผ่าน 100% (Exit Code 0, 441 modules, built in 12.41s)
+- **Automated Verification (`test_v6_1_all_tasks.ts` + Regression `test_v6_all_phases.ts`):** ผ่าน 100% ครบทั้ง 6 งาน v6.1 + 4 เฟส v6.0 + Zero-Emoji Audit + Locked-File Audit
+
+---
+
 # บันทึกการอัปเกรด EduPlan AI Suite v6.0 (ครบ 4 เฟสหลัก) (ReviewIDE.md)
 - วันที่และเวลา: 2026-12-11 01:28 (UTC+7)
 - อ้างอิงสเปค: `eduplan_ai_master_prompts.md` (EduPlan AI v6.0 Upgrade Plan — Phases 1–4)

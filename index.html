@@ -153,7 +153,7 @@
             </ul>
           </div>
           <button id="btn-nav-lesson-plan" class="w-full bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-700 hover:to-sky-700 text-white py-3 px-4 rounded-xl font-bold flex items-center justify-center gap-2 cursor-pointer shadow-sm group-hover:shadow-md transition-all">
-            <span>เริ่มสร้างแผนจัดการเรียนรู้</span>
+            <span>เริ่มสร้างแผนการจัดการเรียนรู้</span>
           </button>
         </div>
 
@@ -834,6 +834,22 @@
               <span id="wizard-precision-badge" class="precision-badge hidden mt-1.5 text-xs text-amber-600 font-medium">คุณใช้สิทธิ์โหมดละเอียดของวันนี้แล้ว (รีเซ็ตเที่ยงคืน)</span>
             </div>
           </div>
+
+          <div class="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-center gap-2.5 w-full max-w-xl mx-auto">
+            <button type="button" id="btn-copy-prompt-wizard" class="px-4 py-2.5 rounded-[8.5px] border border-slate-300 bg-white hover:bg-slate-50 hover:border-blue-400 text-slate-700 hover:text-blue-700 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-all shadow-xs">
+              <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+              </svg>
+              <span>คัดลอก Prompt สร้างแผน</span>
+            </button>
+            <button type="button" id="btn-preview-prompt-wizard" class="px-3.5 py-2.5 rounded-[8.5px] border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 text-slate-600 hover:text-blue-700 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all">
+              <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              <span>ดูตัวอย่าง Prompt</span>
+            </button>
+          </div>
         </div>
 
       </div>
@@ -1087,6 +1103,22 @@
             </button>
             <span id="aio-precision-badge" class="precision-badge hidden mt-1.5 text-xs text-amber-600 font-medium">คุณใช้สิทธิ์โหมดละเอียดของวันนี้แล้ว (รีเซ็ตเที่ยงคืน)</span>
           </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-center gap-2.5 w-full max-w-xl mx-auto">
+          <button type="button" id="btn-copy-prompt-aio" class="px-4 py-2.5 rounded-[8.5px] border border-slate-300 bg-white hover:bg-slate-50 hover:border-blue-400 text-slate-700 hover:text-blue-700 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition-all shadow-xs">
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+            </svg>
+            <span>คัดลอก Prompt สร้างแผน</span>
+          </button>
+          <button type="button" id="btn-preview-prompt-aio" class="px-3.5 py-2.5 rounded-[8.5px] border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 text-slate-600 hover:text-blue-700 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all">
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>ดูตัวอย่าง Prompt</span>
+          </button>
         </div>
       </div>
     </section>
@@ -1385,7 +1417,7 @@
     <!-- VIEW: LONG-TERM PLAN / COURSE SYLLABUS GENERATOR -->
     <!-- ============================================================ -->
     <section id="longterm-section" class="hidden animate-fade-in py-6 sm:py-8 max-w-4xl mx-auto">
-      <!-- Wizard View (10 Steps) -->
+      <!-- Wizard View (9 Steps) -->
       <div id="lt-wizard-view" class="space-y-6">
         <!-- Header: Prominent Step Title & Subtitle -->
         <div class="text-center max-w-2xl mx-auto mb-6">
@@ -1648,51 +1680,8 @@
             </div>
           </div>
 
-          <!-- Step 6: K-P-A Objectives -->
+          <!-- Step 6: Teaching Methods (Vectors!) -->
           <div id="lt-step-panel-6" class="lt-step-panel hidden space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <h3 class="font-bold text-slate-900 text-base">จุดประสงค์การเรียนรู้ของโครงการ (K-P-A)</h3>
-                <p class="text-xs text-slate-500">ระบุจุดประสงค์ด้านความรู้ (K) ทักษะ (P) และคุณลักษณะ (A)</p>
-              </div>
-              <button type="button" id="lt-btn-ai-kpa" class="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold py-2 px-3.5 rounded-xl shadow-xs hover:shadow transition-all cursor-pointer flex items-center gap-1.5">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                <span>ให้ AI ช่วยร่างจุดประสงค์ K-P-A ทันที</span>
-              </button>
-            </div>
-
-            <div class="space-y-4">
-              <!-- K -->
-              <div>
-                <label class="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                  <span class="w-5 h-5 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center text-[11px]">K</span>
-                  <span>ด้านความรู้ (Knowledge)</span>
-                </label>
-                <textarea id="lt-kpa-k" rows="3" class="form-textarea-clean text-xs sm:text-sm w-full p-2.5 rounded-xl border border-slate-200 leading-relaxed" placeholder="เช่น 1. อธิบายหลักการและกฎหมายเกี่ยวกับ พ.ร.บ.คอมพิวเตอร์และลิขสิทธิ์ได้ถูกต้อง&#10;2. อธิบายองค์ประกอบของงานออกแบบและขั้นตอนการตัดต่อคลิปวิดีโอได้"></textarea>
-              </div>
-
-              <!-- P -->
-              <div>
-                <label class="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                  <span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center text-[11px]">P</span>
-                  <span>ด้านทักษะกระบวนการ (Process / Practice)</span>
-                </label>
-                <textarea id="lt-kpa-p" rows="3" class="form-textarea-clean text-xs sm:text-sm w-full p-2.5 rounded-xl border border-slate-200 leading-relaxed" placeholder="เช่น 1. ออกแบบสื่อกราฟิกด้วย Canva และตัดต่อคลิปวิดีโอด้วย CapCut ได้อย่างสร้างสรรค์&#10;2. ประยุกต์ใช้เทคโนโลยีดิจิทัลในการแก้ปัญหาและสร้างชิ้นงานตามสถานการณ์ที่กำหนดได้"></textarea>
-              </div>
-
-              <!-- A -->
-              <div>
-                <label class="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                  <span class="w-5 h-5 rounded-full bg-purple-100 text-purple-700 font-bold flex items-center justify-center text-[11px]">A</span>
-                  <span>ด้านคุณลักษณะ / เจตคติ (Attitude / Affective)</span>
-                </label>
-                <textarea id="lt-kpa-a" rows="3" class="form-textarea-clean text-xs sm:text-sm w-full p-2.5 rounded-xl border border-slate-200 leading-relaxed" placeholder="เช่น 1. มีวินัย ใฝ่เรียนรู้ และมุ่งมั่นในการทำงาน&#10;2. มีความรับผิดชอบและตระหนักถึงจริยธรรมในการใช้งานเทคโนโลยีสารสนเทศ"></textarea>
-              </div>
-            </div>
-          </div>
-
-          <!-- Step 7: Teaching Methods (Vectors!) -->
-          <div id="lt-step-panel-7" class="lt-step-panel hidden space-y-5">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label class="lt-method-card active p-3 rounded-xl border-2 border-blue-600 bg-blue-50/50 cursor-pointer transition-all flex items-start gap-2.5" data-method="Active Learning">
                 <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
@@ -1797,7 +1786,7 @@
           </div>
 
           <!-- Step 8: Scoring Methods (Vectors!) -->
-          <div id="lt-step-panel-8" class="lt-step-panel hidden space-y-5">
+          <div id="lt-step-panel-7" class="lt-step-panel hidden space-y-5">
             <div class="space-y-4">
               <!-- Auto Option Toggle -->
               <label class="flex items-center gap-3 p-3.5 rounded-xl border-2 border-emerald-500 bg-emerald-50/40 cursor-pointer transition-all">
@@ -1875,7 +1864,7 @@
           </div>
 
           <!-- Step 9: Direction & Constraints -->
-          <div id="lt-step-panel-9" class="lt-step-panel hidden space-y-5">
+          <div id="lt-step-panel-8" class="lt-step-panel hidden space-y-5">
             <div class="space-y-4">
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-2">ทิศทางของโครงการ (เลือกได้มากกว่า 1 ข้อ)</label>
@@ -1911,7 +1900,7 @@
           </div>
 
           <!-- Step 10: Teacher Info & Generation -->
-          <div id="lt-step-panel-10" class="lt-step-panel hidden space-y-6">
+          <div id="lt-step-panel-9" class="lt-step-panel hidden space-y-6">
             <!-- Inputs -->
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -1981,13 +1970,12 @@
                 <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="3" title="3. ชั่วโมงและหน่วยกิต"></button>
                 <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="4" title="4. หน่วยและคำอธิบาย"></button>
                 <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="5" title="5. มาตรฐานและตัวชี้วัด"></button>
-                <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="6" title="6. จุดประสงค์ K-P-A"></button>
-                <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="7" title="7. วิธีจัดการเรียนรู้"></button>
-                <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="8" title="8. วิธีจัดเก็บคะแนน"></button>
-                <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="9" title="9. ทิศทางและเงื่อนไข"></button>
-                <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="10" title="10. ข้อมูลผู้สอนและสร้างแผน"></button>
+                <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="6" title="6. วิธีจัดการเรียนรู้"></button>
+                <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="7" title="7. วิธีจัดเก็บคะแนน"></button>
+                <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="8" title="8. ทิศทางและเงื่อนไข"></button>
+                <button type="button" class="lt-wizard-dot w-2 h-2 rounded-full bg-slate-200 transition-all cursor-pointer" data-step="9" title="9. ข้อมูลผู้สอนและสร้างแผน"></button>
               </div>
-              <span id="lt-wizard-step-counter" class="text-[11px] text-slate-400 font-medium">ขั้นตอนที่ 1 จาก 10</span>
+              <span id="lt-wizard-step-counter" class="text-[11px] text-slate-400 font-medium">ขั้นตอนที่ 1 จาก 9</span>
             </div>
 
             <!-- Next Button -->

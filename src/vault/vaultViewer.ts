@@ -109,7 +109,7 @@ function renderLessonPlanPaper(data: LessonPlanData): string {
     .join('');
 
   return `
-    <div style="text-align:center; font-size: 18pt; font-weight: 700; margin-bottom: 6px;">แผนจัดการเรียนรู้</div>
+    <div style="text-align:center; font-size: 18pt; font-weight: 700; margin-bottom: 6px;">แผนการจัดการเรียนรู้</div>
     <table style="width:100%; border-collapse:collapse; border:none; margin-bottom: 4px; font-size: 16pt;">
       <tr>
         <td style="border:none; padding: 1px 0; width:60%; text-align:left;">${escapeHtml(h.row1Left)}</td>
@@ -509,14 +509,6 @@ function renderLongTermPaper(data: LongTermPlanData): string {
     <div class="font-bold mt-3">ตัวชี้วัด</div>
     ${indicatorsHtml}
     <div class="font-bold mt-1">รวม ${escapeHtml(String(data.totalIndicatorsCount || data.indicatorsList?.length || 0))} ตัวชี้วัด</div>
-
-    <div class="font-bold mt-3">จุดประสงค์ด้านการเรียนรู้</div>
-    <div class="font-bold">ด้านความรู้ (K)</div>
-    <div style="padding-left: 1.5rem;" contenteditable="true" data-vv-lt-field="kObjective">${formatMultilineHtml(data.kObjective)}</div>
-    <div class="font-bold mt-1">ทักษะกระบวนการ (P)</div>
-    <div style="padding-left: 1.5rem;" contenteditable="true" data-vv-lt-field="pObjective">${formatMultilineHtml(data.pObjective)}</div>
-    <div class="font-bold mt-1">ด้านคุณลักษณะ (A)</div>
-    <div style="padding-left: 1.5rem;" contenteditable="true" data-vv-lt-field="aObjective">${formatMultilineHtml(data.aObjective)}</div>
 
     <!-- ส่วนที่ 2 -->
     <div class="vault-lt-page-break"></div>

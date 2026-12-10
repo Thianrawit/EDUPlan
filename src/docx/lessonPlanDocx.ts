@@ -398,7 +398,7 @@ export async function generateLessonPlanDocxBlob(data: LessonPlanData): Promise<
           new Paragraph({
             alignment: AlignmentType.CENTER,
             spacing: { before: 0, after: 80, line: 300 },
-            children: [createThaiTextRun('แผนจัดการเรียนรู้', { size: 36, bold: true })],
+            children: [createThaiTextRun('แผนการจัดการเรียนรู้', { size: 36, bold: true })],
           }),
           createHeaderDocxTable(data),
           new Paragraph({

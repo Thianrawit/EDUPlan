@@ -4328,3 +4328,78 @@ body.cr-no-scroll {
     text-align: left;
   }
 }
+
+/* ---------- v6.1 Grading Bulk Action & Large Hitbox Checkboxes ---------- */
+.cr-gs-bulk-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.cr-gs-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+.cr-gs-bulk-btn:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+.cr-gs-bulk-btn.is-muted {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+}
+.cr-gs-bulk-btn.is-muted:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.cr-grade-check-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 40px;
+  border-radius: 8.5px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.cr-grade-check-label:hover {
+  background: #eff6ff;
+}
+.cr-grade-checkbox {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  accent-color: #2563eb;
+  cursor: pointer;
+  margin: 0;
+}
+.cr-gs-extra-row td {
+  background: #f8fafc;
+}
+.cr-gs-extra-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e0e7ff;
+  color: #3730a3;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+}

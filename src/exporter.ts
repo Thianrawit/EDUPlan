@@ -325,7 +325,7 @@ function buildHeaderHtmlFragment(data: LessonPlanData): string {
     .join('');
 
   return `
-  <h1 style="font-family:'TH SarabunPSK',Sarabun,sans-serif; font-size:18pt; font-weight:bold; text-align:center; margin:0 0 6pt 0; color:#000;">แผนจัดการเรียนรู้</h1>
+  <h1 style="font-family:'TH SarabunPSK',Sarabun,sans-serif; font-size:18pt; font-weight:bold; text-align:center; margin:0 0 6pt 0; color:#000;">แผนการจัดการเรียนรู้</h1>
   <table style="width:100%; border-collapse:collapse; border:none; margin:2pt 0 6pt 0;">
     <tbody>${trs}</tbody>
   </table>
@@ -335,7 +335,7 @@ function buildHeaderHtmlFragment(data: LessonPlanData): string {
 function buildHeaderPlainText(data: LessonPlanData): string {
   const h = getHeaderDisplayValues(data);
   return [
-    'แผนจัดการเรียนรู้',
+    'แผนการจัดการเรียนรู้',
     `${h.row1Left}\t\t${h.row1Right}`,
     `${h.row2Left}\t\t${h.row2Right}`,
     `${h.row3Left}\t\t${h.row3Right}`,
@@ -364,9 +364,9 @@ export async function exportToDocx(data: LessonPlanData, customFilename?: string
     generateLessonPlanDocxBlob(data),
     import('file-saver'),
   ]);
-  const defaultName = `แผนจัดการเรียนรู้_${(data.topic || 'บทเรียน').replace(/\s+/g, '_')}_${data.grade}`;
+  const defaultName = `แผนการจัดการเรียนรู้_${(data.topic || 'บทเรียน').replace(/\s+/g, '_')}_${data.grade}`;
   const rawName = (customFilename && customFilename.trim()) ? customFilename.trim() : defaultName;
-  const safeName = rawName.replace(/[\\/:*?"<>|]/g, '_').replace(/\.docx$/i, '').substring(0, 120) || 'แผนจัดการเรียนรู้';
+  const safeName = rawName.replace(/[\\/:*?"<>|]/g, '_').replace(/\.docx$/i, '').substring(0, 120) || 'แผนการจัดการเรียนรู้';
   saveAs(blob, `${safeName}.docx`);
 }
 

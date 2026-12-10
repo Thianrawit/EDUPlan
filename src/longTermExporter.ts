@@ -207,16 +207,6 @@ export function generateLongTermRichTextHtml(data: LongTermPlanData): string {
   ${indicatorsListHtml}
   <p style="${fontStyle} font-weight: bold; margin-top: 6px;">รวม ${escapeHtml(String(data.totalIndicatorsCount || data.indicatorsList?.length || 0))} ตัวชี้วัด</p>
 
-  <h2 style="font-family: 'TH SarabunPSK', sans-serif; font-size: 16pt; font-weight: bold; margin-top: 12px; margin-bottom: 4px; color: #000000;">จุดประสงค์ด้านการเรียนรู้</h2>
-  <p style="${fontStyle} font-weight: bold;">ด้านความรู้ (K)</p>
-  ${(data.kObjective || '').split('\n').filter(Boolean).map(l => `<p style="${fontStyle} margin-left: 28px;">${escapeHtml(l)}</p>`).join('')}
-
-  <p style="${fontStyle} font-weight: bold; margin-top: 4px;">ทักษะกระบวนการ (P)</p>
-  ${(data.pObjective || '').split('\n').filter(Boolean).map(l => `<p style="${fontStyle} margin-left: 28px;">${escapeHtml(l)}</p>`).join('')}
-
-  <p style="${fontStyle} font-weight: bold; margin-top: 4px;">ด้านคุณลักษณะ (A)</p>
-  ${(data.aObjective || '').split('\n').filter(Boolean).map(l => `<p style="${fontStyle} margin-left: 28px;">${escapeHtml(l)}</p>`).join('')}
-
   <br clear="all" style="page-break-before: always; mso-break-type: section-break;" />
 
   <!-- ส่วนที่ 2: โครงการจัดการเรียนรู้ระยะยาว -->
@@ -366,16 +356,6 @@ export function generateLongTermPlainText(data: LongTermPlanData): string {
   });
   lines.push(`รวม ${data.totalIndicatorsCount || data.indicatorsList?.length || 0} ตัวชี้วัด`);
   lines.push('');
-  lines.push('จุดประสงค์ด้านการเรียนรู้');
-  lines.push('ด้านความรู้ (K)');
-  lines.push(data.kObjective);
-  lines.push('');
-  lines.push('ทักษะกระบวนการ (P)');
-  lines.push(data.pObjective);
-  lines.push('');
-  lines.push('ด้านคุณลักษณะ (A)');
-  lines.push(data.aObjective);
-  lines.push('');
   lines.push('------------------------------------------------------------');
   lines.push('');
 
@@ -473,13 +453,6 @@ export function getLongTermSectionCopyContent(
       <h2 style="font-family:'TH SarabunPSK',sans-serif;font-size:16pt;font-weight:bold;margin-top:12px;margin-bottom:4px;color:#000;">ตัวชี้วัด</h2>
       ${indicatorsListHtml}
       <p style="${fontStyle} font-weight:bold;margin-top:6px;">รวม ${escapeHtml(String(data.totalIndicatorsCount || data.indicatorsList?.length || 0))} ตัวชี้วัด</p>
-      <h2 style="font-family:'TH SarabunPSK',sans-serif;font-size:16pt;font-weight:bold;margin-top:12px;margin-bottom:4px;color:#000;">จุดประสงค์ด้านการเรียนรู้</h2>
-      <p style="${fontStyle} font-weight:bold;">ด้านความรู้ (K)</p>
-      ${(data.kObjective || '').split('\n').filter(Boolean).map(l => `<p style="${fontStyle} margin-left:28px;">${escapeHtml(l)}</p>`).join('')}
-      <p style="${fontStyle} font-weight:bold;margin-top:4px;">ทักษะกระบวนการ (P)</p>
-      ${(data.pObjective || '').split('\n').filter(Boolean).map(l => `<p style="${fontStyle} margin-left:28px;">${escapeHtml(l)}</p>`).join('')}
-      <p style="${fontStyle} font-weight:bold;margin-top:4px;">ด้านคุณลักษณะ (A)</p>
-      ${(data.aObjective || '').split('\n').filter(Boolean).map(l => `<p style="${fontStyle} margin-left:28px;">${escapeHtml(l)}</p>`).join('')}
     `);
     const lines = [
       'คำอธิบายรายวิชา',
@@ -494,16 +467,6 @@ export function getLongTermSectionCopyContent(
       'ตัวชี้วัด',
       ...(data.indicatorsList || []).map(ind => `\t${ind}`),
       `รวม ${data.totalIndicatorsCount || data.indicatorsList?.length || 0} ตัวชี้วัด`,
-      '',
-      'จุดประสงค์ด้านการเรียนรู้',
-      'ด้านความรู้ (K)',
-      data.kObjective,
-      '',
-      'ทักษะกระบวนการ (P)',
-      data.pObjective,
-      '',
-      'ด้านคุณลักษณะ (A)',
-      data.aObjective,
     ];
     return { html, plainText: lines.join('\n') };
   }

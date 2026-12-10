@@ -236,23 +236,6 @@ export async function buildLongTermDocxBlob(data: LongTermPlanData): Promise<Blo
     })
   );
 
-  docElements.push(createParagraph('จุดประสงค์ด้านการเรียนรู้', { bold: true, size: 32, spacingBefore: 80, spacingAfter: 40 }));
-
-  docElements.push(createParagraph('ด้านความรู้ (K)', { bold: true, size: 32, spacingBefore: 40, spacingAfter: 20 }));
-  (data.kObjective || '').split('\n').filter(Boolean).forEach(line => {
-    docElements.push(createParagraph(line, { size: 32, indentLeftInches: 0.3, spacingBefore: 20, spacingAfter: 20 }));
-  });
-
-  docElements.push(createParagraph('ทักษะกระบวนการ (P)', { bold: true, size: 32, spacingBefore: 40, spacingAfter: 20 }));
-  (data.pObjective || '').split('\n').filter(Boolean).forEach(line => {
-    docElements.push(createParagraph(line, { size: 32, indentLeftInches: 0.3, spacingBefore: 20, spacingAfter: 20 }));
-  });
-
-  docElements.push(createParagraph('ด้านคุณลักษณะ (A)', { bold: true, size: 32, spacingBefore: 40, spacingAfter: 20 }));
-  (data.aObjective || '').split('\n').filter(Boolean).forEach(line => {
-    docElements.push(createParagraph(line, { size: 32, indentLeftInches: 0.3, spacingBefore: 20, spacingAfter: 20 }));
-  });
-
   docElements.push(new Paragraph({ pageBreakBefore: true }));
 
   // ส่วนที่ 2: โครงการจัดการเรียนรู้ระยะยาว (ตาราง 6 คอลัมน์)

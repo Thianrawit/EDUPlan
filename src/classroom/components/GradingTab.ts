@@ -599,7 +599,19 @@ export async function renderGrading(
 
   // ---------- Modal ตั้งค่าเกณฑ์เกรด เวลาเรียน และคะแนนเต็มรายชิ้นงาน ----------
   function openGradingSettingsModal(): void {
+    if (!canEdit) return;
     let draft: RoomGradingConfig = JSON.parse(JSON.stringify(config)) as RoomGradingConfig;
+
+    // ซิงก์ assignmentRules & extraItems ลง IndexedDB ทันทีโดยไม่ทับ thresholds ที่อาจกำลังแก้ค้างอยู่
+    const persistRulesImmediately = async () => {
+      const merged: RoomGradingConfig = {
+        ...config,
+        assignmentRules: JSON.parse(JSON.stringify(draft.assignmentRules)),
+        extraItems: JSON.parse(JSON.stringify(draft.extraItems)),
+      };
+      await persistConfig(merged, true);
+      renderMain();
+    };
 
     const m = openModal({
       title: 'ตั้งค่าเกณฑ์การตัดเกรด เวลาเรียน และคะแนนเต็ม',
@@ -703,18 +715,38 @@ export async function renderGrading(
 
           <!-- 3. ตั้งค่าคะแนนเต็มและเงื่อนไขบังคับส่งรายชิ้นงาน -->
           <div class="cr-gs-section">
-            <h3 class="cr-gs-title">3. คะแนนเต็มและเงื่อนไขบังคับส่ง (ดึงจากเมนูการส่งงานอัตโนมัติ)</h3>
+            <h3 class="cr-gs-title">3. คะแนนเต็มและเงื่อนไขบังคับส่ง (ดึงจากเมนูการส่งงานและช่องคะแนนพิเศษ)</h3>
             ${
-              assignments.length === 0
-                ? `<p class="cr-muted mt-1">ยังไม่มีชิ้นงานในเมนูการส่งงาน</p>`
+              assignments.length === 0 && draft.extraItems.length === 0
+                ? `<p class="cr-muted mt-1">ยังไม่มีชิ้นงานในเมนูการส่งงานหรือช่องคะแนนพิเศษ</p>`
                 : `<div class="cr-gs-table-wrap mt-2">
                     <table class="cr-gs-table">
                       <thead>
                         <tr>
-                          <th>ชื่องาน</th>
+                          <th>ชื่องาน / รายการคะแนน</th>
                           <th class="w-28 text-center">คะแนนเต็ม</th>
-                          <th class="w-28 text-center">รวมคิดเกรด</th>
-                          <th class="w-32 text-center">บังคับส่ง (ติด ${escapeHtml(draft.specialRLabel)})</th>
+                          <th class="w-44 text-center">
+                            <div>รวมคิดเกรด</div>
+                            ${
+                              canEdit && assignments.length > 0
+                                ? `<div class="cr-gs-bulk-bar">
+                                    <button type="button" class="cr-gs-bulk-btn" data-bulk-inc="all">เลือกทั้งหมด</button>
+                                    <button type="button" class="cr-gs-bulk-btn is-muted" data-bulk-inc="none">เอาออกทั้งหมด</button>
+                                  </div>`
+                                : ''
+                            }
+                          </th>
+                          <th class="w-44 text-center">
+                            <div>บังคับส่ง (ติด ${escapeHtml(draft.specialRLabel)})</div>
+                            ${
+                              canEdit && (assignments.length > 0 || draft.extraItems.length > 0)
+                                ? `<div class="cr-gs-bulk-bar">
+                                    <button type="button" class="cr-gs-bulk-btn" data-bulk-req="all">เลือกทั้งหมด</button>
+                                    <button type="button" class="cr-gs-bulk-btn is-muted" data-bulk-req="none">เอาออกทั้งหมด</button>
+                                  </div>`
+                                : ''
+                            }
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -725,14 +757,41 @@ export async function renderGrading(
                               requiredForPass: true,
                               includeInGrade: true,
                             };
+                            draft.assignmentRules[a.id] = rule;
                             return `
                             <tr>
                               <td class="font-medium">${escapeHtml(a.title)}</td>
-                              <td><input type="number" min="0" step="0.5" class="cr-input cr-input--sm text-center" data-asg-max="${a.id}" value="${rule.maxScore}" /></td>
-                              <td class="text-center"><input type="checkbox" data-asg-inc="${a.id}" ${rule.includeInGrade ? 'checked' : ''} /></td>
-                              <td class="text-center"><input type="checkbox" data-asg-req="${a.id}" ${rule.requiredForPass ? 'checked' : ''} /></td>
+                              <td><input type="number" min="0" step="0.5" class="cr-input cr-input--sm text-center" data-asg-max="${a.id}" value="${rule.maxScore}" ${canEdit ? '' : 'disabled'} /></td>
+                              <td class="text-center">
+                                <label class="cr-grade-check-label" title="รวมงานนี้ในการคำนวณเกรด">
+                                  <input type="checkbox" class="cr-grade-checkbox" data-asg-inc="${a.id}" ${rule.includeInGrade ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
+                                </label>
+                              </td>
+                              <td class="text-center">
+                                <label class="cr-grade-check-label" title="บังคับส่ง (ไม่ส่งติด ${escapeHtml(draft.specialRLabel)})">
+                                  <input type="checkbox" class="cr-grade-checkbox" data-asg-req="${a.id}" ${rule.requiredForPass ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
+                                </label>
+                              </td>
                             </tr>`;
                           })
+                          .join('')}
+                        ${draft.extraItems
+                          .map(
+                            (ex) => `
+                            <tr class="cr-gs-extra-row">
+                              <td class="font-medium">
+                                <span>${escapeHtml(ex.title)}</span>
+                                <span class="cr-gs-extra-tag">คะแนนพิเศษ</span>
+                              </td>
+                              <td><input type="number" min="0" step="0.5" class="cr-input cr-input--sm text-center" data-extra-max="${ex.id}" value="${ex.maxScore}" ${canEdit ? '' : 'disabled'} /></td>
+                              <td class="text-center"><span class="cr-muted text-xs">รวมอัตโนมัติ</span></td>
+                              <td class="text-center">
+                                <label class="cr-grade-check-label" title="บังคับมีคะแนน (ไม่มีคะแนนติด ${escapeHtml(draft.specialRLabel)})">
+                                  <input type="checkbox" class="cr-grade-checkbox" data-extra-req="${ex.id}" ${ex.requiredForPass ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
+                                </label>
+                              </td>
+                            </tr>`,
+                          )
                           .join('')}
                       </tbody>
                     </table>
@@ -768,11 +827,22 @@ export async function renderGrading(
       const incId = target.getAttribute('data-asg-inc');
       if (incId && draft.assignmentRules[incId]) {
         draft.assignmentRules[incId].includeInGrade = (target as HTMLInputElement).checked;
+        void persistRulesImmediately();
         return;
       }
       const reqId = target.getAttribute('data-asg-req');
       if (reqId && draft.assignmentRules[reqId]) {
         draft.assignmentRules[reqId].requiredForPass = (target as HTMLInputElement).checked;
+        void persistRulesImmediately();
+        return;
+      }
+      const extraReqId = target.getAttribute('data-extra-req');
+      if (extraReqId) {
+        const ex = draft.extraItems.find((item) => item.id === extraReqId);
+        if (ex) {
+          ex.requiredForPass = (target as HTMLInputElement).checked;
+          void persistRulesImmediately();
+        }
       }
     });
 
@@ -815,11 +885,57 @@ export async function renderGrading(
       if (asgMaxId && draft.assignmentRules[asgMaxId]) {
         const v = Number(target.value);
         if (Number.isFinite(v) && v >= 0) draft.assignmentRules[asgMaxId].maxScore = v;
+        return;
+      }
+      const extraMaxId = target.getAttribute('data-extra-max');
+      if (extraMaxId) {
+        const ex = draft.extraItems.find((item) => item.id === extraMaxId);
+        const v = Number(target.value);
+        if (ex && Number.isFinite(v) && v >= 0) ex.maxScore = v;
       }
     });
 
     host.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
+      const bulkIncBtn = t.closest<HTMLElement>('[data-bulk-inc]');
+      if (bulkIncBtn && canEdit) {
+        const nextVal = bulkIncBtn.dataset.bulkInc === 'all';
+        for (const a of assignments) {
+          if (!draft.assignmentRules[a.id]) {
+            draft.assignmentRules[a.id] = {
+              maxScore: a.maxScore ?? 10,
+              requiredForPass: true,
+              includeInGrade: nextVal,
+            };
+          } else {
+            draft.assignmentRules[a.id].includeInGrade = nextVal;
+          }
+        }
+        renderSettingsBody();
+        void persistRulesImmediately();
+        return;
+      }
+      const bulkReqBtn = t.closest<HTMLElement>('[data-bulk-req]');
+      if (bulkReqBtn && canEdit) {
+        const nextVal = bulkReqBtn.dataset.bulkReq === 'all';
+        for (const a of assignments) {
+          if (!draft.assignmentRules[a.id]) {
+            draft.assignmentRules[a.id] = {
+              maxScore: a.maxScore ?? 10,
+              requiredForPass: nextVal,
+              includeInGrade: true,
+            };
+          } else {
+            draft.assignmentRules[a.id].requiredForPass = nextVal;
+          }
+        }
+        for (const ex of draft.extraItems) {
+          ex.requiredForPass = nextVal;
+        }
+        renderSettingsBody();
+        void persistRulesImmediately();
+        return;
+      }
       if (t.closest('[data-gs-add-th]')) {
         const lowest = draft.thresholds.reduce((m, r) => Math.min(m, r.minScore), 100);
         const suggested = Math.max(0, lowest - 5);

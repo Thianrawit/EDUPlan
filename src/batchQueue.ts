@@ -47,6 +47,86 @@ class BatchJobDatabase extends Dexie {
 
 const batchDb = new BatchJobDatabase();
 const LAST_JOB_ID_KEY = 'eduplan_last_batch_job_id';
+const DISMISSED_JOB_KEY = 'eduplan_batch_dismissed_job';
+
+interface DismissedJobRecord {
+  jobId: string;
+  lastFinishedAt: number;
+  dismissedAt: number;
+}
+
+function readDismissedJobRecord(): DismissedJobRecord | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(DISMISSED_JOB_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DismissedJobRecord>;
+    if (!parsed || typeof parsed.jobId !== 'string') return null;
+    return {
+      jobId: parsed.jobId,
+      lastFinishedAt: Number(parsed.lastFinishedAt) || 0,
+      dismissedAt: Number(parsed.dismissedAt) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDismissedJobRecord(job: CourseStructureBatchJob): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const rec: DismissedJobRecord = {
+      jobId: job.jobId,
+      lastFinishedAt: Number(job.lastFinishedAt) || 0,
+      dismissedAt: Date.now(),
+    };
+    localStorage.setItem(DISMISSED_JOB_KEY, JSON.stringify(rec));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearDismissedJobRecord(jobId?: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (!jobId) {
+      localStorage.removeItem(DISMISSED_JOB_KEY);
+      return;
+    }
+    const existing = readDismissedJobRecord();
+    if (existing && existing.jobId === jobId) {
+      localStorage.removeItem(DISMISSED_JOB_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function isBatchNotificationDismissed(job: CourseStructureBatchJob | null | undefined): boolean {
+  if (!job) return true;
+  if (job.notificationDismissed === true) return true;
+  const rec = readDismissedJobRecord();
+  if (rec && rec.jobId === job.jobId) {
+    // ถือว่าปิดแล้วหากเป็นการเสร็จสิ้นรอบเดียวกัน (หรือยังไม่มีรอบใหม่ทับ)
+    if (!job.lastFinishedAt || rec.lastFinishedAt >= job.lastFinishedAt) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function dismissBatchFloatingNotification(): Promise<void> {
+  floatingBarHiddenManual = true;
+  if (activeJob) {
+    activeJob.notificationDismissed = true;
+    writeDismissedJobRecord(activeJob);
+    await saveBatchJobToDb(activeJob);
+  }
+  if (typeof document !== 'undefined') {
+    const bar = document.getElementById('batch-floating-status-bar');
+    bar?.classList.add('hidden');
+  }
+}
 
 export async function saveBatchJobToDb(job: CourseStructureBatchJob): Promise<void> {
   try {
@@ -138,9 +218,15 @@ export function getActiveBatchJob(): CourseStructureBatchJob | null {
 export function setActiveBatchJob(job: CourseStructureBatchJob | null): void {
   activeJob = job;
   if (job) {
+    const dismissed = isBatchNotificationDismissed(job);
+    if (dismissed) {
+      job.notificationDismissed = true;
+    }
+    floatingBarHiddenManual = dismissed;
     void saveBatchJobToDb(job);
     notifyListeners(false);
   } else {
+    floatingBarHiddenManual = false;
     renderFloatingStatusBar();
   }
 }
@@ -324,7 +410,6 @@ export async function startBatchGeneration(
   }
 
   activeJob = job;
-  floatingBarHiddenManual = false;
 
   const targetPlans = specificPlanIds?.length
     ? job.plans.filter(p => specificPlanIds.includes(p.id))
@@ -334,6 +419,11 @@ export async function startBatchGeneration(
     toastCallback?.('ไม่มีแผนที่รอสร้างในคิว (หากต้องการสร้างซ้ำ กดปุ่ม "เจนแผนนี้" ที่การ์ดแผน)', 'info');
     return;
   }
+
+  // รีเซ็ตสถานะการปิดแถบแจ้งเตือนเฉพาะเมื่อเริ่มรันคิวงานใหม่จริงเท่านั้น
+  job.notificationDismissed = false;
+  floatingBarHiddenManual = false;
+  clearDismissedJobRecord(job.jobId);
 
   for (const p of targetPlans) {
     p.status = 'queued';
@@ -453,6 +543,13 @@ export async function startBatchGeneration(
     }
 
     const finishedNormally = !stopRequested && activeJob && !activeJob.plans.some(p => p.status === 'queued');
+    if (finishedNormally && generatedInThisRun > 0 && activeJob) {
+      activeJob.lastFinishedAt = Date.now();
+      activeJob.notificationDismissed = false;
+      floatingBarHiddenManual = false;
+      clearDismissedJobRecord(activeJob.jobId);
+      await saveBatchJobToDb(activeJob);
+    }
     queueRunning = false;
     rateLimitWaitLeft = 0;
     pauseReasonText = '';
@@ -507,8 +604,7 @@ function ensureFloatingBarElement(): HTMLElement {
         }
         onOpenWorkspaceCallback?.();
       } else if (action === 'close-bar') {
-        floatingBarHiddenManual = true;
-        el?.classList.add('hidden');
+        void dismissBatchFloatingNotification();
       }
     });
   }
@@ -527,8 +623,11 @@ function renderFloatingStatusBar(snapInput?: BatchQueueStatusSnapshot): void {
   const snap = snapInput || getStatusSnapshot(false);
   const completedAll = activeJob.plans.filter(p => p.status === 'completed').length;
 
-  // แสดงแถบเมื่อคิวกำลังรัน หรือเมื่อเพิ่งสร้างเสร็จและผู้ใช้ยังไม่ได้กดปิด
-  if (!snap.isRunning && (completedAll === 0 || floatingBarHiddenManual)) {
+  // แสดงแถบเมื่อคิวกำลังรัน หรือเมื่อสร้างเสร็จและผู้ใช้ยังไม่ได้กดปิดแบบถาวร
+  if (
+    !snap.isRunning &&
+    (completedAll === 0 || floatingBarHiddenManual || isBatchNotificationDismissed(activeJob))
+  ) {
     bar.classList.add('hidden');
     return;
   }

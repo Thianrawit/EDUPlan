@@ -27,7 +27,7 @@ export function buildLongTermSystemInstruction(): string {
   - ย่อหน้า 1: อธิบายเนื้อหา สาระสำคัญ องค์ความรู้ที่ผู้เรียนจะได้ศึกษาตลอดภาคเรียนอย่างละเอียด ชัดเจน สละสลวย
   - ย่อหน้า 2: อธิบายกระบวนการจัดกิจกรรมการเรียนรู้ (เช่น Active Learning, PBL, 5E) ทักษะสำคัญในศตวรรษที่ 21 สมรรถนะ และคุณลักษณะอันพึงประสงค์ที่มุ่งเน้น
   - รายการตัวชี้วัด (indicatorsList) และจำนวนตัวชี้วัดรวม (totalIndicatorsCount)
-  - จุดประสงค์การเรียนรู้แยก 3 ด้าน: K (ความรู้), P (ทักษะกระบวนการ), A (คุณลักษณะอันพึงประสงค์) เป็นข้อๆ ชัดเจน วัดผลได้จริง
+  - ไม่ต้องสร้างจุดประสงค์การเรียนรู้ระดับโครงการในส่วนที่ 1 (ส่วนที่ 1 จบที่รายการตัวชี้วัดและจำนวนตัวชี้วัดรวมเท่านั้น)
 
 ส่วนที่ 2: ตารางโครงสร้างโครงการจัดการเรียนรู้ระยะยาว (Long-Term Unit Structure)
   - แถวปฐมนิเทศ (hasOrientation: true)
@@ -54,7 +54,7 @@ export function buildLongTermSystemInstruction(): string {
 - คุณต้องตอบกลับเป็น JSON บริสุทธิ์ (Valid JSON) เท่านั้น
 - ห้ามใส่คำทักทาย ข้อความอธิบาย หรือ Markdown code block (\`\`\`json) ใดๆ นอกเหนือจาก JSON
 - สาระการเรียนรู้และกิจกรรมต้องสมจริง สอดคล้องกับระดับชั้นและบริบทการศึกษาไทย
-- จุดประสงค์การเรียนรู้ทั้งในส่วนที่ 1 (kObjective, pObjective, aObjective) และในตารางรายสัปดาห์ส่วนที่ 3 (weeklyRows[].objectives) ต้องปฏิบัติตาม STRICT_KPA_RULES อย่างเคร่งครัด 100%
+- จุดประสงค์การเรียนรู้รายแผนในตารางส่วนที่ 3 (weeklyRows[].objectives) ต้องสังเคราะห์ครบทั้ง 3 ด้าน (K, P, A) ของแต่ละแผนการจัดการเรียนรู้ โดยปฏิบัติตาม STRICT_KPA_RULES อย่างเคร่งครัด 100% (ขึ้นต้นด้วย "นักเรียน..." รูปแบบ ประธาน + กริยา + กรรม (+ เกณฑ์) ทุกข้อ และห้ามใช้คำว่า "และ" เชื่อมหลายพฤติกรรมในข้อเดียว หากมีหลายพฤติกรรมให้แยกเป็นข้อย่อยคนละบรรทัด)
 - การบรรยายกิจกรรม/วิธีการจัดการเรียนรู้ใน courseDescriptionPara2 และตารางรายสัปดาห์ (weeklyRows) ต้องปฏิบัติตาม STRICT_ACTIVITY_SUBJECT_RULES อย่างเคร่งครัด 100%
 
 ${STRICT_KPA_RULES}
@@ -109,11 +109,11 @@ ${unitsInfo}
 [มาตรฐานและตัวชี้วัดที่เลือก]
 ${indicatorsText}
 
-[จุดประสงค์การเรียนรู้ (K-P-A) ตั้งต้น]
-- ด้านความรู้ (K): ${input.kObjective || 'ให้ AI สังเคราะห์ตามมาตรฐานโดยปฏิบัติตาม STRICT_KPA_RULES'}
-- ด้านทักษะกระบวนการ (P): ${input.pObjective || 'ให้ AI สังเคราะห์ตามมาตรฐานโดยปฏิบัติตาม STRICT_KPA_RULES'}
-- ด้านคุณลักษณะอันพึงประสงค์ (A): ${input.aObjective || 'ให้ AI สังเคราะห์ตามมาตรฐานโดยปฏิบัติตาม STRICT_KPA_RULES'}
-(หมายเหตุ: หากข้อความตั้งต้นยังไม่ได้ขึ้นต้นด้วย "นักเรียน..." หรือมีคำว่า "และ" ให้ปรับแก้และแยกข้อให้ตรงตาม STRICT_KPA_RULES ทั้งในส่วนคำอธิบายรายวิชาและตารางแผนรายสัปดาห์)
+[ข้อกำหนดสำคัญสำหรับจุดประสงค์การเรียนรู้รายแผน (ส่วนที่ 3 — weeklyRows[].objectives)]
+- ไม่ต้องสร้างจุดประสงค์การเรียนรู้ระดับโครงการในส่วนที่ 1 (ส่วนที่ 1 จบที่รายการตัวชี้วัดและจำนวนตัวชี้วัดรวมเท่านั้น)
+- ให้สังเคราะห์จุดประสงค์การเรียนรู้รายแผน (K, P, A) ในช่อง "objectives" ของทุกแผนในตารางส่วนที่ 3 อย่างเคร่งครัดตาม STRICT_KPA_RULES:
+  1. ยึด "นักเรียน" เป็นประธานหลักในโครงสร้าง "ประธาน + กริยา + กรรม (+ เกณฑ์)" ทุกข้อ (เช่น "K: นักเรียนสามารถอธิบาย...ได้ถูกต้อง", "P: นักเรียนสามารถปฏิบัติ...ได้ถูกต้อง", "A: นักเรียนมีความรับผิดชอบ...")
+  2. ห้ามใช้คำว่า "และ" เชื่อมหลายพฤติกรรมในข้อเดียวโดยเด็ดขาด หากมีหลายพฤติกรรมให้แยกเป็นข้อย่อยคนละบรรทัด
 
 ${STRICT_KPA_RULES}
 
@@ -156,9 +156,6 @@ ${STRICT_ACTIVITY_SUBJECT_RULES}
     "รหัสและข้อความตัวชี้วัดที่ 2"
   ],
   "totalIndicatorsCount": 4,
-  "kObjective": "1. นักเรียนสามารถอธิบาย...ได้ถูกต้อง\\n2. นักเรียนสามารถระบุ...ได้ถูกต้อง",
-  "pObjective": "1. นักเรียนสามารถปฏิบัติ...ได้ถูกต้อง\\n2. นักเรียนสามารถสร้างชิ้นงาน...ได้ถูกต้อง",
-  "aObjective": "1. นักเรียนมีวินัยในการเรียน\\n2. นักเรียนมีความรับผิดชอบในการทำงาน",
   "hasOrientation": true,
   "unitRows": [
     {
@@ -254,7 +251,7 @@ ${JSON.stringify(currentData, null, 2)}
 ข้อกำหนด:
 1. ปรับปรุงข้อมูลเฉพาะจุดที่ได้รับคำสั่ง และตรวจทานความถูกต้องเชื่อมโยงกับส่วนอื่นๆ
 2. รักษาสมดุลของผลรวมเวลาเรียน (${currentData.totalHours} ชั่วโมง) และผลรวมคะแนน (100 คะแนน) ให้ถูกต้องสมบูรณ์
-3. จุดประสงค์ K-P-A ทั้งในคำอธิบายรายวิชาและตารางรายสัปดาห์ต้องยึดตาม STRICT_KPA_RULES และกิจกรรมต้องยึดตาม STRICT_ACTIVITY_SUBJECT_RULES เสมอ
+3. จุดประสงค์การเรียนรู้รายแผน (K-P-A) ในตารางส่วนที่ 3 (weeklyRows[].objectives) ต้องยึดตาม STRICT_KPA_RULES (ขึ้นต้นด้วย "นักเรียน..." และห้ามใช้คำว่า "และ") ส่วนที่ 1 ไม่ต้องมีจุดประสงค์ระดับโครงการ และกิจกรรมต้องยึดตาม STRICT_ACTIVITY_SUBJECT_RULES เสมอ
 4. ตอบกลับเป็น JSON บริสุทธิ์ในโครงสร้างเดิม 100% ห้ามมี Markdown หรือข้อความอธิบายภายนอก
 
 ${STRICT_KPA_RULES}
@@ -429,7 +426,7 @@ function sanitizeLongTermData(parsed: any, input: LongTermPlanInput): LongTermPl
           weekNumber: w.weekNumber || (idx + 1),
           indicators: w.indicators || '-',
           unitAndTopic: topic,
-          objectives: w.objectives || 'ผู้เรียนมีความรู้ ทักษะ และเจตคติที่ดี',
+          objectives: w.objectives || 'K: นักเรียนสามารถอธิบายเนื้อหาสำคัญของบทเรียนได้ถูกต้อง\nP: นักเรียนสามารถปฏิบัติกิจกรรมตามขั้นตอนได้ถูกต้อง\nA: นักเรียนมีความรับผิดชอบในการทำงาน',
           coreContent: w.coreContent || 'กิจกรรมการเรียนรู้ตามหลักสูตร',
           teachingMethod: w.teachingMethod || (input.teachingMethods[0] || 'Active Learning'),
           mediaResources: w.mediaResources || 'ใบงาน, สื่อมัลติมีเดีย',
@@ -472,9 +469,9 @@ function sanitizeLongTermData(parsed: any, input: LongTermPlanInput): LongTermPl
     courseDescriptionPara2: parsed.courseDescriptionPara2 || `โดยใช้กระบวนการจัดการเรียนรู้เชิงรุก (Active Learning) การคิดวิเคราะห์ การแก้ปัญหา และการทำงานร่วมกัน เพื่อให้ผู้เรียนเกิดความรู้ ความเข้าใจ มีวินัย และเจตคติที่ดี`,
     indicatorsList,
     totalIndicatorsCount: Number(parsed.totalIndicatorsCount) || indicatorsList.length,
-    kObjective: parsed.kObjective || input.kObjective || '1. นักเรียนสามารถอธิบายเนื้อหาสาระสำคัญได้ถูกต้อง\n2. นักเรียนสามารถระบุหลักการของบทเรียนได้ถูกต้อง',
-    pObjective: parsed.pObjective || input.pObjective || '1. นักเรียนสามารถปฏิบัติงานตามขั้นตอนได้ถูกต้อง\n2. นักเรียนสามารถสร้างสรรค์ผลงานได้ตามเกณฑ์ที่กำหนด',
-    aObjective: parsed.aObjective || input.aObjective || '1. นักเรียนมีวินัยในการเรียน\n2. นักเรียนมีความรับผิดชอบในการทำงาน',
+    kObjective: typeof parsed.kObjective === 'string' ? parsed.kObjective : '',
+    pObjective: typeof parsed.pObjective === 'string' ? parsed.pObjective : '',
+    aObjective: typeof parsed.aObjective === 'string' ? parsed.aObjective : '',
 
     hasOrientation: true,
     unitRows,
@@ -518,9 +515,9 @@ export function generateStandardLongTermPlan(input: LongTermPlanInput): LongTerm
     courseDescriptionPara2: `โดยใช้กระบวนการจัดการเรียนรู้แบบ ${input.teachingMethods.join(', ') || 'Active Learning'} มุ่งเน้นการลงมือปฏิบัติจริง การแก้ปัญหาอย่างเป็นระบบ การทำงานเป็นทีม และการสื่อสารอย่างสร้างสรรค์ เพื่อพัฒนาผู้เรียนให้มีสมรรถนะสำคัญและคุณลักษณะอันพึงประสงค์ตามหลักสูตร`,
     indicatorsList,
     totalIndicatorsCount: indicatorsList.length,
-    kObjective: input.kObjective || '1. นักเรียนสามารถอธิบายหลักการสำคัญของบทเรียนได้ถูกต้อง\n2. นักเรียนสามารถระบุแนวทางการประยุกต์ใช้ความรู้ในสถานการณ์จริงได้ถูกต้อง',
-    pObjective: input.pObjective || '1. นักเรียนสามารถปฏิบัติการตามกระบวนการได้ถูกต้อง\n2. นักเรียนสามารถนำเสนอผลงานได้อย่างชัดเจนเป็นระบบ',
-    aObjective: input.aObjective || '1. นักเรียนมีวินัยในการเรียน\n2. นักเรียนมีความรับผิดชอบในการทำงาน',
+    kObjective: '',
+    pObjective: '',
+    aObjective: '',
 
     hasOrientation: true,
     unitRows,

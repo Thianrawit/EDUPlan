@@ -29,7 +29,6 @@ import type {
 import {
   buildLongTermSystemInstruction,
   buildLongTermPlanPrompt,
-  buildLongTermKPAPrompt,
   buildLongTermRefinePrompt,
   parseLongTermPlanResponse,
   generateStandardLongTermPlan,
@@ -80,9 +79,6 @@ const defaultInputs: LongTermPlanInput = {
   ],
   courseOverviewPrompt: '',
   selectedIndicators: [],
-  kObjective: '',
-  pObjective: '',
-  aObjective: '',
   teachingMethods: ['Active Learning', 'Project-Based Learning (PBL)'],
   scoringMethods: [],
   courseDirections: ['เน้นปฏิบัติจริง', 'ฝึกคิดวิเคราะห์'],
@@ -94,7 +90,7 @@ const defaultInputs: LongTermPlanInput = {
 
 class LongTermController {
   private currentStep = 1;
-  private maxStep = 10;
+  private maxStep = 9;
   private inputs: LongTermPlanInput = { ...defaultInputs };
   private planData: LongTermPlanData | null = null;
   private curriculumData: CurriculumData | null = null;
@@ -144,7 +140,7 @@ class LongTermController {
         if (parsed && parsed.inputs) {
           this.inputs = { ...defaultInputs, ...parsed.inputs };
           this.planData = parsed.planData || null;
-          this.currentStep = parsed.currentStep || 1;
+          this.currentStep = Math.max(1, Math.min(this.maxStep, Number(parsed.currentStep) || 1));
           this.isAutoScoring = parsed.isAutoScoring ?? true;
           return true;
         }
@@ -318,20 +314,7 @@ class LongTermController {
       }
     });
 
-    // Step 6: K-P-A Textareas & AI Generator
-    const kInput = document.getElementById('lt-kpa-k') as HTMLTextAreaElement;
-    const pInput = document.getElementById('lt-kpa-p') as HTMLTextAreaElement;
-    const aInput = document.getElementById('lt-kpa-a') as HTMLTextAreaElement;
-
-    kInput?.addEventListener('input', () => { this.inputs.kObjective = kInput.value; this.saveDraft(); });
-    pInput?.addEventListener('input', () => { this.inputs.pObjective = pInput.value; this.saveDraft(); });
-    aInput?.addEventListener('input', () => { this.inputs.aObjective = aInput.value; this.saveDraft(); });
-
-    document.getElementById('lt-btn-ai-kpa')?.addEventListener('click', () => {
-      this.generateKPAPromptAI();
-    });
-
-    // Step 7: Teaching Methods (Multi-select)
+    // Step 6: Teaching Methods (Multi-select)
     document.querySelectorAll('.lt-method-card').forEach(card => {
       card.addEventListener('click', () => {
         const method = (card as HTMLElement).dataset.method || '';
@@ -499,7 +482,6 @@ class LongTermController {
       'จำนวนชั่วโมงรวมและหน่วยกิต (Total Hours & Credits)',
       'จำนวนหน่วยการเรียนรู้ และคำอธิบายโครงการ (Units & Overview)',
       'มาตรฐานและตัวชี้วัด (Standards & Indicators)',
-      'จุดประสงค์การเรียนรู้ของโครงการ (K-P-A)',
       'วิธีจัดการเรียนรู้ (Teaching Methods)',
       'วิธีจัดเก็บคะแนน (Scoring Methods)',
       'ทิศทางของโครงการ & ข้อกำหนดเพิ่มเติม (Direction & Constraints)',
@@ -512,7 +494,6 @@ class LongTermController {
       'กำหนดเวลาเรียนตลอดภาคเรียน ระบบจะคำนวณหน่วยกิตให้อัตโนมัติ (40 ชม. = 1.0 นก.)',
       'ระบุจำนวนหน่วยและหัวข้อเนื้อหาที่ต้องการจัดการเรียนรู้ตลอดภาคเรียน',
       'คลิกที่การ์ดมาตรฐานเพื่อเปิดหน้าต่าง Popup เลือกตัวชี้วัดที่ต้องการ (เลือกได้หลายมาตรฐาน)',
-      'ระบุจุดประสงค์ด้านความรู้ (K) ทักษะ (P) และคุณลักษณะ (A) หรือให้ AI ช่วยร่าง',
       'เลือกรูปแบบการจัดการเรียนรู้ที่ใช้ (เลือกได้มากกว่า 1 รูปแบบ AI จะนำไปกระจายลงสัปดาห์ต่างๆ)',
       'เลือกวิธีเก็บคะแนนระหว่างเรียน 80 คะแนน และปลายภาค 20 คะแนน (หรือให้ AI วิเคราะห์อัตโนมัติ)',
       'เลือกบรรยากาศการเรียนรู้และใส่เงื่อนไขเฉพาะของโรงเรียนหรือสื่อที่ใช้',
@@ -559,8 +540,8 @@ class LongTermController {
       nextBtn.classList.toggle('hidden', this.currentStep === this.maxStep);
     }
 
-    // If reaching step 10, update Summary Checklist
-    if (this.currentStep === 10) {
+    // If reaching final step (9), update Summary Checklist
+    if (this.currentStep === this.maxStep) {
       this.updateSummaryChecklist();
     }
   }
@@ -822,76 +803,6 @@ class LongTermController {
     }
   }
 
-  private async generateKPAPromptAI() {
-    const btn = document.getElementById('lt-btn-ai-kpa') as HTMLButtonElement;
-    if (btn) {
-      btn.disabled = true;
-      btn.innerHTML = `<svg class="w-4 h-4 animate-spin mr-1" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span>กำลังร่าง K-P-A...</span>`;
-    }
-
-    try {
-      this.callbacks?.showToast('กำลังให้ AI วิเคราะห์ร่างจุดประสงค์ K-P-A...', 'info');
-      const prompt = buildLongTermKPAPrompt(this.inputs);
-      const res = await callGemini(
-        prompt,
-        'ตอบกลับเป็น JSON { "k": "...", "p": "...", "a": "..." } สั้นกระชับ และต้องปฏิบัติตามกฎ K-P-A (ขึ้นต้นด้วย "นักเรียน..." และห้ามใช้คำว่า "และ" ในจุดประสงค์เด็ดขาด)',
-        2048,
-        'kpa'
-      );
-
-      let parsed: any = null;
-      try {
-        let clean = res.text.trim();
-        if (clean.startsWith('```')) {
-          clean = clean.replace(/^```[a-zA-Z]*\n?/, '').replace(/\n?```$/, '').trim();
-        }
-        parsed = JSON.parse(clean);
-      } catch {
-        // fallback regex matching
-        const kMatch = res.text.match(/"k":\s*"([^"]+)"/);
-        const pMatch = res.text.match(/"p":\s*"([^"]+)"/);
-        const aMatch = res.text.match(/"a":\s*"([^"]+)"/);
-        if (kMatch || pMatch || aMatch) {
-          parsed = {
-            k: kMatch ? kMatch[1].replace(/\\n/g, '\n') : '',
-            p: pMatch ? pMatch[1].replace(/\\n/g, '\n') : '',
-            a: aMatch ? aMatch[1].replace(/\\n/g, '\n') : '',
-          };
-        }
-      }
-
-      if (parsed) {
-        if (parsed.k) {
-          this.inputs.kObjective = parsed.k;
-          const kEl = document.getElementById('lt-kpa-k') as HTMLTextAreaElement;
-          if (kEl) kEl.value = parsed.k;
-        }
-        if (parsed.p) {
-          this.inputs.pObjective = parsed.p;
-          const pEl = document.getElementById('lt-kpa-p') as HTMLTextAreaElement;
-          if (pEl) pEl.value = parsed.p;
-        }
-        if (parsed.a) {
-          this.inputs.aObjective = parsed.a;
-          const aEl = document.getElementById('lt-kpa-a') as HTMLTextAreaElement;
-          if (aEl) aEl.value = parsed.a;
-        }
-        this.saveDraft();
-        this.callbacks?.showToast('ร่างจุดประสงค์ K-P-A สำเร็จเรียบร้อย!', 'success');
-      } else {
-        throw new Error('Could not parse KPA response');
-      }
-    } catch (err: any) {
-      console.warn('AI KPA failed:', err);
-      this.callbacks?.showToast('ไม่สามารถเชื่อมต่อ AI ร่าง K-P-A ได้ กรุณาลองใหม่อีกครั้ง', 'error');
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = `<svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg><span>ให้ AI ช่วยร่างจุดประสงค์ K-P-A ทันที</span>`;
-      }
-    }
-  }
-
   private toggleTeachingMethod(method: string, card: HTMLElement) {
     const exists = this.inputs.teachingMethods.includes(method);
     if (exists) {
@@ -1080,22 +991,6 @@ class LongTermController {
               ${(data.indicatorsList || []).map(ind => `<p class="indent-6" contenteditable="true" style="font-size: 16pt; text-indent: 0.8cm;">${escapeLtHtml(ind)}</p>`).join('')}
             </div>
             <p class="font-bold mt-2" contenteditable="true" id="lt-dom-total-ind-text" style="font-size: 16pt;">รวม ${escapeLtHtml(data.totalIndicatorsCount || data.indicatorsList?.length || 0)} ตัวชี้วัด</p>
-          </div>
-
-          <div class="mt-4 space-y-2" style="font-size: 16pt;">
-            <h2 class="font-bold" style="font-size: 16pt; color: #000;">จุดประสงค์ด้านการเรียนรู้</h2>
-            <div>
-              <p class="font-bold" style="font-size: 16pt;">ด้านความรู้ (K)</p>
-              <div class="indent-4 whitespace-pre-line" contenteditable="true" id="lt-dom-k" style="font-size: 16pt; padding-left: 0.8cm;">${escapeLtHtml(data.kObjective)}</div>
-            </div>
-            <div>
-              <p class="font-bold" style="font-size: 16pt;">ทักษะกระบวนการ (P)</p>
-              <div class="indent-4 whitespace-pre-line" contenteditable="true" id="lt-dom-p" style="font-size: 16pt; padding-left: 0.8cm;">${escapeLtHtml(data.pObjective)}</div>
-            </div>
-            <div>
-              <p class="font-bold" style="font-size: 16pt;">ด้านคุณลักษณะ (A)</p>
-              <div class="indent-4 whitespace-pre-line" contenteditable="true" id="lt-dom-a" style="font-size: 16pt; padding-left: 0.8cm;">${escapeLtHtml(data.aObjective)}</div>
-            </div>
           </div>
         </div>
 
@@ -1310,15 +1205,6 @@ class LongTermController {
       }
     }
 
-    const kEl = document.getElementById('lt-dom-k');
-    if (kEl && kEl.textContent) current.kObjective = kEl.textContent.trim();
-
-    const pEl = document.getElementById('lt-dom-p');
-    if (pEl && pEl.textContent) current.pObjective = pEl.textContent.trim();
-
-    const aEl = document.getElementById('lt-dom-a');
-    if (aEl && aEl.textContent) current.aObjective = aEl.textContent.trim();
-
     // Read unit rows from DOM
     const unitTbody = document.getElementById('lt-dom-unit-tbody');
     if (unitTbody) {
@@ -1481,15 +1367,6 @@ class LongTermController {
 
     const overviewInput = document.getElementById('lt-course-overview') as HTMLTextAreaElement;
     if (overviewInput) overviewInput.value = this.inputs.courseOverviewPrompt;
-
-    const kInput = document.getElementById('lt-kpa-k') as HTMLTextAreaElement;
-    if (kInput) kInput.value = this.inputs.kObjective;
-
-    const pInput = document.getElementById('lt-kpa-p') as HTMLTextAreaElement;
-    if (pInput) pInput.value = this.inputs.pObjective;
-
-    const aInput = document.getElementById('lt-kpa-a') as HTMLTextAreaElement;
-    if (aInput) aInput.value = this.inputs.aObjective;
 
     const constraintsInput = document.getElementById('lt-custom-constraints') as HTMLTextAreaElement;
     if (constraintsInput) constraintsInput.value = this.inputs.customConstraints;

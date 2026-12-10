@@ -10,6 +10,11 @@
 import './style.css';
 import './vault/vault.css';
 import {
+  buildStandaloneLessonPlanPrompt,
+  copyPromptToClipboard,
+  openPromptPreviewModal,
+} from './promptCopyBuilder';
+import {
   loadCurriculum,
   getGradeLevels,
   getSubjects,
@@ -2002,10 +2007,10 @@ function renderPreview() {
 
   const html = `
     <div class="a4-sheet" style="font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif !important; font-size: 16pt; line-height: 1.5; color: #000000;">
-      <!-- ส่วนหัวแผน: คำว่า "แผนจัดการเรียนรู้" และ ตาราง 5 แถว × 2 คอลัมน์ ไร้ขอบ ตามรูปแบบมาตรฐานใหม่ -->
+      <!-- ส่วนหัวแผน: คำว่า "แผนการจัดการเรียนรู้" และ ตาราง 5 แถว × 2 คอลัมน์ ไร้ขอบ ตามรูปแบบมาตรฐานใหม่ -->
       <div class="plan-header pb-3 mb-4">
         <h1 class="font-bold mb-2 text-center" style="font-size: 18pt; text-align: center; color: #000000; font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif;">
-          แผนจัดการเรียนรู้
+          แผนการจัดการเรียนรู้
         </h1>
         <table style="width: 100%; border-collapse: collapse; border: none; font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif; font-size: 16pt; color: #000000; margin-bottom: 4px;">
           <tbody>
@@ -4259,6 +4264,26 @@ async function init() {
   // Backward compatibility
   document.getElementById('btn-generate-wizard')?.addEventListener('click', () => generatePlan('fast'));
   document.getElementById('btn-generate-aio')?.addEventListener('click', () => generatePlan('fast'));
+
+  // Copy Standalone Prompt & Preview Prompt buttons (Wizard + All-in-One — v6.1 Task 6)
+  const handleCopyStandalonePrompt = async () => {
+    const prompt = buildStandaloneLessonPlanPrompt(buildInputFromState());
+    const ok = await copyPromptToClipboard(prompt);
+    showToast(
+      ok
+        ? 'คัดลอก Prompt สร้างแผนเรียบร้อยแล้ว สามารถนำไปวางใน AI อื่นได้ทันที'
+        : 'ไม่สามารถคัดลอกลงคลิปบอร์ดได้ กรุณากดดูตัวอย่างแล้วคัดลอกด้วยตนเอง',
+      ok ? 'success' : 'error'
+    );
+  };
+  const handlePreviewStandalonePrompt = () => {
+    const prompt = buildStandaloneLessonPlanPrompt(buildInputFromState());
+    openPromptPreviewModal(prompt, { showToast });
+  };
+  document.getElementById('btn-copy-prompt-wizard')?.addEventListener('click', () => { void handleCopyStandalonePrompt(); });
+  document.getElementById('btn-copy-prompt-aio')?.addEventListener('click', () => { void handleCopyStandalonePrompt(); });
+  document.getElementById('btn-preview-prompt-wizard')?.addEventListener('click', handlePreviewStandalonePrompt);
+  document.getElementById('btn-preview-prompt-aio')?.addEventListener('click', handlePreviewStandalonePrompt);
 
   // Initialize Precision Quota UI
   updatePrecisionQuotaUI();

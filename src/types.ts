@@ -308,9 +308,9 @@ export interface LongTermPlanInput {
   unitBriefs: UnitBriefInput[];   // รายละเอียดแยกแต่ละหน่วย (ถ้าเปิดใช้)
   courseOverviewPrompt: string;   // คำอธิบายโครงการจัดการเรียนรู้โดยรวม (เช่น พ.ร.บ.คอมพิวเตอร์, ลิขสิทธิ์, Canva, CapCut)
   selectedIndicators: string[];   // มาตรฐานและตัวชี้วัดที่เลือก (เลือกได้มากกว่า 1 มาตรฐาน)
-  kObjective: string;             // จุดประสงค์ด้านความรู้ (K)
-  pObjective: string;             // จุดประสงค์ด้านทักษะกระบวนการ (P)
-  aObjective: string;             // จุดประสงค์ด้านคุณลักษณะ (A)
+  kObjective?: string;            // (Deprecated v6.1 — คงไว้แบบ Optional เพื่อ Backward Compatibility)
+  pObjective?: string;            // (Deprecated v6.1 — คงไว้แบบ Optional เพื่อ Backward Compatibility)
+  aObjective?: string;            // (Deprecated v6.1 — คงไว้แบบ Optional เพื่อ Backward Compatibility)
   teachingMethods: string[];      // วิธีจัดการเรียนรู้ (Multi-select: Active Learning, PBL, SCSS, GPAS 5 Steps, 5E ฯลฯ)
   scoringMethods: string[];       // วิธีจัดเก็บคะแนน (Multi-select หรือ [] หากให้ AI จัดการอัตโนมัติ)
   courseDirections: string[];     // ทิศทางของโครงการ (Multi-select: เน้นปฏิบัติจริง, ทำงานเป็นกลุ่ม, ถาม-โต้ตอบ, ฝึกคิดวิเคราะห์ ฯลฯ)
@@ -363,9 +363,9 @@ export interface LongTermPlanData {
   courseDescriptionPara2: string; // อธิบายการจัดกิจกรรมการเรียนรู้ ทักษะ และคุณลักษณะที่มุ่งหวัง
   indicatorsList: string[];       // รายการตัวชี้วัดที่ใช้
   totalIndicatorsCount: number;   // จำนวนตัวชี้วัดรวม
-  kObjective: string;
-  pObjective: string;
-  aObjective: string;
+  kObjective?: string;            // (Deprecated v6.1 — คงไว้แบบ Optional เพื่อรองรับไฟล์เก่าใน Vault)
+  pObjective?: string;
+  aObjective?: string;
 
   // ส่วนที่ 2: ตารางโครงสร้างโครงการจัดการเรียนรู้ระยะยาว
   hasOrientation: boolean;        // แถวปฐมนิเทศ

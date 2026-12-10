@@ -48,6 +48,12 @@ import {
   syncPlanHeaderWithJob,
 } from './batchExporter';
 import { openSaveBatchToVaultModal, openSaveToVaultModal } from './vault/saveModal';
+import { triggerSendLessonPlanToRubric } from './pipelineBridge';
+import {
+  buildStandalonePromptFromBatchItem,
+  copyPromptToClipboard,
+  openPromptPreviewModal,
+} from './promptCopyBuilder';
 
 export interface BatchStructureCallbacks {
   switchMainView: (view: 'home' | 'lesson-plan' | 'rubric' | 'longterm' | 'batch-structure' | 'vault') => void;
@@ -1149,35 +1155,58 @@ class BatchStructureController {
           </div>
         </div>
 
-        <div class="pt-4 mt-4 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5">
-          <button type="button" data-insp-close class="btn-secondary text-xs sm:text-sm py-2.5 px-4 rounded-xl font-bold cursor-pointer whitespace-nowrap">
-            ยกเลิก
-          </button>
-          <button type="button" id="insp-btn-save" class="px-4 py-2.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap">
-            บันทึกการแก้ไข
-          </button>
-          <button type="button" id="insp-btn-save-and-gen" class="btn-primary text-xs sm:text-sm py-2.5 px-5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap">
-            <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M14.615 1.595a.75.75 0 01.359.852L12.982 9.75h7.268a.75.75 0 01.548 1.262l-10.5 11.25a.75.75 0 01-1.272-.71l1.992-7.302H3.75a.75.75 0 01-.548-1.262l10.5-11.25a.75.75 0 01.913-.143z" clip-rule="evenodd" /></svg>
-            <span>บันทึก & เจนแผนนี้ทันที</span>
-          </button>
+        <div class="pt-4 mt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="insp-btn-copy-prompt" class="px-3.5 py-2.5 rounded-[8.5px] border border-slate-300 bg-white hover:bg-slate-50 hover:border-blue-400 text-slate-700 hover:text-blue-700 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap">
+              <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+              </svg>
+              <span>คัดลอก Prompt แผนนี้</span>
+            </button>
+            <button type="button" id="insp-btn-preview-prompt" class="px-3 py-2.5 rounded-[8.5px] border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 text-slate-600 hover:text-blue-700 text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap">
+              <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              <span>ดูตัวอย่าง</span>
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-2.5">
+            <button type="button" data-insp-close class="btn-secondary text-xs sm:text-sm py-2.5 px-4 rounded-xl font-bold cursor-pointer whitespace-nowrap">
+              ยกเลิก
+            </button>
+            <button type="button" id="insp-btn-save" class="px-4 py-2.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap">
+              บันทึกการแก้ไข
+            </button>
+            <button type="button" id="insp-btn-save-and-gen" class="btn-primary text-xs sm:text-sm py-2.5 px-5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap">
+              <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M14.615 1.595a.75.75 0 01.359.852L12.982 9.75h7.268a.75.75 0 01.548 1.262l-10.5 11.25a.75.75 0 01-1.272-.71l1.992-7.302H3.75a.75.75 0 01-.548-1.262l10.5-11.25a.75.75 0 01.913-.143z" clip-rule="evenodd" /></svg>
+              <span>บันทึก & เจนแผนนี้ทันที</span>
+            </button>
+          </div>
         </div>
       </div>
     `;
 
+    const readLiveInspectorDraft = (): ExtractedPlanItem => ({
+      ...plan,
+      standards: (modal.querySelector<HTMLTextAreaElement>('#insp-standards')?.value || '').trim() || '-',
+      indicators: (modal.querySelector<HTMLTextAreaElement>('#insp-indicators')?.value || '').trim() || '-',
+      unit: (modal.querySelector<HTMLInputElement>('#insp-unit')?.value || '').trim() || plan.unit,
+      unitHours: normalizeUnitHoursValue(modal.querySelector<HTMLInputElement>('#insp-unit-hours')?.value || ''),
+      topic: (modal.querySelector<HTMLInputElement>('#insp-topic')?.value || '').trim() || plan.topic,
+      hours: Math.max(1, parseInt(modal.querySelector<HTMLInputElement>('#insp-hours')?.value || '1', 10) || 1),
+      k_objective: (modal.querySelector<HTMLTextAreaElement>('#insp-k')?.value || '').trim() || '-',
+      p_objective: (modal.querySelector<HTMLTextAreaElement>('#insp-p')?.value || '').trim() || '-',
+      a_objective: (modal.querySelector<HTMLTextAreaElement>('#insp-a')?.value || '').trim() || '-',
+      key_concepts: (modal.querySelector<HTMLTextAreaElement>('#insp-concepts')?.value || '').trim() || '-',
+      teaching_method: (modal.querySelector<HTMLTextAreaElement>('#insp-method')?.value || '').trim() || 'Active Learning',
+      media_resources: (modal.querySelector<HTMLTextAreaElement>('#insp-media')?.value || '').trim() || '-',
+      evaluation_method: (modal.querySelector<HTMLTextAreaElement>('#insp-eval')?.value || '').trim() || '-',
+    });
+
     const applyChangesToPlan = async () => {
-      plan.standards = (modal.querySelector<HTMLTextAreaElement>('#insp-standards')?.value || '').trim() || '-';
-      plan.indicators = (modal.querySelector<HTMLTextAreaElement>('#insp-indicators')?.value || '').trim() || '-';
-      plan.unit = (modal.querySelector<HTMLInputElement>('#insp-unit')?.value || '').trim() || plan.unit;
-      plan.unitHours = normalizeUnitHoursValue(modal.querySelector<HTMLInputElement>('#insp-unit-hours')?.value || '');
-      plan.topic = (modal.querySelector<HTMLInputElement>('#insp-topic')?.value || '').trim() || plan.topic;
-      plan.hours = Math.max(1, parseInt(modal.querySelector<HTMLInputElement>('#insp-hours')?.value || '1', 10) || 1);
-      plan.k_objective = (modal.querySelector<HTMLTextAreaElement>('#insp-k')?.value || '').trim() || '-';
-      plan.p_objective = (modal.querySelector<HTMLTextAreaElement>('#insp-p')?.value || '').trim() || '-';
-      plan.a_objective = (modal.querySelector<HTMLTextAreaElement>('#insp-a')?.value || '').trim() || '-';
-      plan.key_concepts = (modal.querySelector<HTMLTextAreaElement>('#insp-concepts')?.value || '').trim() || '-';
-      plan.teaching_method = (modal.querySelector<HTMLTextAreaElement>('#insp-method')?.value || '').trim() || 'Active Learning';
-      plan.media_resources = (modal.querySelector<HTMLTextAreaElement>('#insp-media')?.value || '').trim() || '-';
-      plan.evaluation_method = (modal.querySelector<HTMLTextAreaElement>('#insp-eval')?.value || '').trim() || '-';
+      const draft = readLiveInspectorDraft();
+      Object.assign(plan, draft);
 
       if (plan.generatedPlan) {
         plan.generatedPlan = syncPlanHeaderWithJob(plan, job);
@@ -1186,6 +1215,26 @@ class BatchStructureController {
       await saveBatchJobToDb(job);
       this.updateDynamicPlanListUI(job);
     };
+
+    modal.querySelector('#insp-btn-copy-prompt')?.addEventListener('click', async () => {
+      const prompt = buildStandalonePromptFromBatchItem(job, readLiveInspectorDraft());
+      const ok = await copyPromptToClipboard(prompt);
+      this.callbacks?.showToast(
+        ok
+          ? 'คัดลอก Prompt สร้างแผนเรียบร้อยแล้ว สามารถนำไปวางใน AI อื่นได้ทันที'
+          : 'ไม่สามารถคัดลอกลงคลิปบอร์ดได้ กรุณากดดูตัวอย่างแล้วคัดลอกด้วยตนเอง',
+        ok ? 'success' : 'error'
+      );
+    });
+
+    modal.querySelector('#insp-btn-preview-prompt')?.addEventListener('click', () => {
+      const draft = readLiveInspectorDraft();
+      const prompt = buildStandalonePromptFromBatchItem(job, draft);
+      openPromptPreviewModal(prompt, {
+        title: `ตัวอย่าง Prompt แผนที่ ${draft.planNumber}: ${draft.topic}`,
+        showToast: this.callbacks?.showToast,
+      });
+    });
 
     modal.querySelectorAll('[data-insp-close]').forEach(btn => {
       btn.addEventListener('click', () => this.closeInspectorModal());
@@ -1292,6 +1341,10 @@ class BatchStructureController {
             </h3>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="bs-a4-send-rubric" class="btn-secondary text-xs py-2 px-3 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer border-purple-200 text-purple-700 hover:bg-purple-50">
+              <svg class="w-4 h-4 text-purple-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" /></svg>
+              <span>สร้างเกณฑ์รูบริกจากแผนนี้ทันที</span>
+            </button>
             <button type="button" id="bs-a4-save-vault" class="btn-secondary text-xs py-2 px-3 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer border-blue-200 text-blue-700 hover:bg-blue-50">
               <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" /></svg>
               <span>จัดเก็บไฟล์</span>
@@ -1315,7 +1368,7 @@ class BatchStructureController {
           <div id="bs-a4-sheet-container" class="a4-paper bg-white mx-auto shadow-xl border border-slate-300 p-6 sm:p-10" style="font-family: 'TH SarabunPSK', 'TH Sarabun PSK', sans-serif !important; font-size: 16pt; line-height: 1.5; color: #000000;">
             <div class="plan-header pb-3 mb-4">
               <h1 class="font-bold mb-2 text-center" style="font-size: 18pt; text-align: center; color: #000000;">
-                แผนจัดการเรียนรู้
+                แผนการจัดการเรียนรู้
               </h1>
               <table style="width: 100%; border-collapse: collapse; border: none; font-size: 16pt; color: #000000; margin-bottom: 4px;">
                 <tbody>
@@ -1531,12 +1584,51 @@ class BatchStructureController {
       });
     });
 
-    // ปุ่มจัดเก็บไฟล์ลงคลังข้อมูล (จากหน้าพรีวิว A4)
-    modal.querySelector('#bs-a4-save-vault')?.addEventListener('click', () => {
+    // ซิงก์ contenteditable ทั้งหมดบนกระดาษ A4 ของ Batch กลับเข้า plan.generatedPlan ก่อนส่งออก/ส่งต่อ
+    const syncLiveA4Edits = (): LessonPlanData => {
       if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
         document.activeElement.blur();
       }
-      const synced = syncPlanHeaderWithJob(plan, job);
+      if (plan.generatedPlan) {
+        const combEl = modal.querySelector<HTMLElement>('[data-bs-combined-objectives]');
+        if (combEl) {
+          const parsedKpa = parseCombinedLearningObjectivesToKpa(combEl.innerText || '');
+          plan.generatedPlan.k_objective = parsedKpa.k_objective;
+          plan.generatedPlan.p_objective = parsedKpa.p_objective;
+          plan.generatedPlan.a_objective = parsedKpa.a_objective;
+        }
+        modal.querySelectorAll<HTMLElement>('[data-bs-field]').forEach(el => {
+          const field = el.dataset.bsField as keyof LessonPlanData;
+          if (field && plan.generatedPlan) {
+            (plan.generatedPlan as any)[field] = el.innerText.trim();
+          }
+        });
+        modal.querySelectorAll<HTMLElement>('.bs-eval-cell').forEach(cell => {
+          const tr = cell.closest('tr');
+          const idx = parseInt(tr?.getAttribute('data-bs-eval-row') || '0', 10);
+          const field = cell.dataset.field as keyof EvaluationRow;
+          if (plan.generatedPlan?.evaluation_rows?.[idx] && field) {
+            plan.generatedPlan.evaluation_rows[idx][field] = cell.innerText.trim();
+          }
+        });
+        plan.generatedPlan = syncPlanHeaderWithJob(plan, job);
+      }
+      return plan.generatedPlan!;
+    };
+
+    // ปุ่มส่งแผนไปสร้างเกณฑ์รูบริกทันที (Phase 1.2 + v6.1 Task 4)
+    modal.querySelector('#bs-a4-send-rubric')?.addEventListener('click', async () => {
+      const synced = syncLiveA4Edits();
+      await saveBatchJobToDb(job);
+      this.closeA4PreviewModal();
+      const displayLabel = `แผนที่ ${plan.planNumber} ${plan.topic || synced.topic || ''}`.trim();
+      await triggerSendLessonPlanToRubric(synced, displayLabel);
+    });
+
+    // ปุ่มจัดเก็บไฟล์ลงคลังข้อมูล (จากหน้าพรีวิว A4)
+    modal.querySelector('#bs-a4-save-vault')?.addEventListener('click', () => {
+      const synced = syncLiveA4Edits();
+      void saveBatchJobToDb(job);
       const defaultTitle = `แผนที่ ${plan.planNumber} ${plan.topic || synced.topic || ''}`.trim();
       void openSaveToVaultModal({
         defaultTitle,
