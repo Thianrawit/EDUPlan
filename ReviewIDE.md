@@ -1,3 +1,13 @@
+# บันทึกการแก้ไข GitHub Pages Deployment Error (`No artifacts named "github-pages"`) (ReviewIDE.md)
+- วันที่และเวลา: 2026-12-10 22:36 (UTC+7)
+- **สาเหตุ:** `.github/workflows/deploy.yml` เดิมใช้ `actions/upload-pages-artifact@v3` และรัน step `upload-pages-artifact` ติดกับ `actions/deploy-pages@v4` ใน Job เดียวกัน (`build-and-deploy`) ทำให้เกิดปัญหา Artifact API v3/v4 mismatch และ Race Condition ที่ Metadata ของ `github-pages` ยังไม่ถูก Index ทันตอน `deploy-pages@v4` เรียกหา
+- **ไฟล์ที่แก้ไข:** `.github/workflows/deploy.yml`
+  - อัปเกรด `actions/upload-pages-artifact@v3` -> `actions/upload-pages-artifact@v4` ให้จับคู่ตรงรุ่นกับ `actions/deploy-pages@v4`
+  - แยก Job เป็น `build` และ `deploy` (`needs: build`) ตามมาตรฐาน GitHub Pages เพื่อตัดปัญหา Race Condition
+  - ปรับ `concurrency.cancel-in-progress` เป็น `false` เพื่อป้องกันไม่ให้การ deploy ที่กำลังรันถูกยกเลิกกลางคัน
+
+---
+
 # บันทึกการปรับปรุงการจับ "ชื่อหน่วยการเรียนรู้" และ "ชั่วโมงต่อหน่วย" แบบ 2 ลำดับความสำคัญ (ReviewIDE.md)
 **EduPlan AI — Two-Tier Priority Unit & Unit Hours Extractor (EDUPLAN Standard -> General Fallback) + Smart Matching**
 - วันที่และเวลา: 2026-12-09 00:05 (UTC+7)
