@@ -41,6 +41,7 @@ import {
 import { callGemini, getByokConfig } from './gemini';
 import { sendTelemetry } from './telemetry';
 import { openSaveToVaultModal } from './vault/saveModal';
+import { triggerSendLongTermToBatch } from './pipelineBridge';
 
 export interface LongTermModuleCallbacks {
   startStopwatch: (title?: string, steps?: string[]) => void;
@@ -394,6 +395,18 @@ class LongTermController {
 
     document.getElementById('lt-btn-refine')?.addEventListener('click', () => {
       this.executeAIRefine();
+    });
+
+    document.getElementById('lt-btn-send-batch')?.addEventListener('click', () => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+        document.activeElement.blur();
+      }
+      const data = this.getPlanDataFromDOM();
+      if (!data) {
+        this.callbacks?.showToast('ยังไม่มีข้อมูลโครงการสำหรับส่งสร้างแผน กรุณาสร้างโครงการก่อน', 'error');
+        return;
+      }
+      void triggerSendLongTermToBatch(data);
     });
 
     document.getElementById('lt-btn-save-vault')?.addEventListener('click', () => {

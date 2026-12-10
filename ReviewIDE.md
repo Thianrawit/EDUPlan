@@ -1,3 +1,96 @@
+# บันทึกการอัปเกรด EduPlan AI Suite v6.0 (ครบ 4 เฟสหลัก) (ReviewIDE.md)
+- วันที่และเวลา: 2026-12-11 01:28 (UTC+7)
+- อ้างอิงสเปค: `eduplan_ai_master_prompts.md` (EduPlan AI v6.0 Upgrade Plan — Phases 1–4)
+- **ขอบเขตและกฎเหล็ก (100% Compliant):**
+  - ไม่แตะต้องไฟล์ล็อก: `public/data/curriculum.json`, `public/templates/Template_EDUPlan.docx`, `worker/worker.js` (`git diff` = 0 ไฟล์)
+  - Zero-Emoji Audit: 0 Unicode Emoji ในไฟล์ใหม่ทั้ง 10 ไฟล์ และทุกบรรทัดที่เพิ่มในไฟล์ที่แก้ไข 23 ไฟล์ (ใช้ Vector Inline SVG สไตล์ Lucide ล้วน)
+  - Backward Compatibility: คงโครงสร้างและข้อมูลเดิมใน `eduplan_vault_db`, `eduplan_batch_structure_db`, และ `eduplan_classroom` ครบ 100%
+
+## Phase 1: เชื่อมการทำงานข้ามโมดูลแบบ 1 คลิก (Zero-Reupload Pipeline)
+- **ไฟล์สร้างใหม่:**
+  - `src/pipelineBridge.ts`:
+    - `convertLongTermPlanToBatchJob(lt)`: แปลง `LongTermPlanData` -> `CourseStructureBatchJob` + `ExtractedPlanItem[]` แบบ **0 Token** (ดึงหัวรายวิชา, สร้างตารางจับคู่ `unitHours` จากส่วนที่ 2 ข้ามแถวพิเศษและล็อก `unitHours = "......"`, ยุบรวมแผน `(ต่อ)` ข้ามสัปดาห์และบวกชั่วโมงอัตโนมัติ, แยก K/P/A ครบ 3 ช่อง)
+    - `buildRubricContextFromLessonPlan(data)`: แปลง `LessonPlanData` -> `RubricExtractionResult` แบบ **0 Token** (`detectionMode: 'section_9'`, ตาราง Markdown ข้อ 9 ครบ 3 แถว K/P/A + ข้อ 4 จุดประสงค์ `(K)/(P)/(A)`)
+    - Registry กลาง (`configurePipelineBridge`, `triggerSendLongTermToBatch`, `triggerSendLessonPlanToRubric`) ป้องกัน Circular Dependency
+- **ไฟล์ที่แก้ไข:**
+  - `index.html`, `src/longTermModule.ts`, `src/batchStructureView.ts`: เพิ่มปุ่ม **"ส่งไปสร้างแผนทั้งเทอม (Batch)"** (SVG Icon) บนหน้าพรีวิวโครงการระยะยาว ซิงก์ `contenteditable` ก่อนแปลง, ตรวจ BYOK ผ่าน `getByokConfig()` โดยไม่ทำหน้าเดิมหาย (ปรับ `z-index: 11500` ให้ Gatekeeper/Settings ซ้อนบน Vault Viewer ได้), เพิ่ม `loadJobFromExternal()` ใน Batch View
+  - `index.html`, `src/main.ts`: เพิ่มปุ่ม **"สร้างเกณฑ์รูบริกจากแผนนี้ทันที"** (SVG Icon) บนหน้าพรีวิวแผน 11 หัวข้อ โหลดบริบทเข้าสู่ State หน้ารูบริกพร้อมการ์ดสถานะและปุ่ม **"เปลี่ยนเป็นอัปโหลดไฟล์ .docx"** โดย **ไม่ยิง Gemini API อัตโนมัติ**
+  - `src/vault/vaultViewer.ts`, `src/vault/contextMenu.ts`: เพิ่มปุ่มส่งไป Batch เฉพาะ `long_term` ใน Vault Viewer และเพิ่มปุ่มสร้างเกณฑ์รูบริกเฉพาะ `lesson_plan` ทั้งใน Vault Viewer และเมนูคลิกขวา / `⋮`
+
+## Phase 2: อัปเกรด Local Document Vault (Recursive Folder `.zip` Export + Sort 6 แบบ)
+- **ไฟล์สร้างใหม่:**
+  - `src/vault/vaultZipExporter.ts`:
+    - `sanitizeZipName()`, `collectRecursiveZipEntries()`, `buildVaultFolderZipBlob()`, `exportVaultFolderAsZip()`
+    - เก็บไฟล์ทุกชั้นแบบ Recursive คงโครงสร้างโฟลเดอร์ย่อยเดิมใน `.zip`, ป้องกันโฟลเดอร์ว่างด้วย Toast แจ้งเตือน, แสดง Progress Overlay (`กำลังจัดเตรียมเอกสาร (X / Y ไฟล์)...`), แปลงครบทั้ง 3 ชนิด (`lesson_plan`, `rubric` ทั้ง Multi & Legacy, `long_term`), ล้างอักขระต้องห้ามและต่อท้าย `(2)`, `(3)` เมื่อชื่อซ้ำ ดาวน์โหลดชื่อ `${sanitize}_EduPlan.zip`
+- **ไฟล์ที่แก้ไข:**
+  - `src/exporter.ts`, `src/rubricExporter.ts`, `src/longTermExporter.ts`: ส่งออกฟังก์ชันคืน `Promise<Blob>` (`buildLessonPlanDocxBlob`, `buildMultiRubricDocxBlob`, `buildRubricDocxBlob`, `buildLongTermDocxBlob`)
+  - `src/vault/contextMenu.ts`: เพิ่มเมนู **"ดาวน์โหลดโฟลเดอร์ (.zip)"** ในเมนูโฟลเดอร์
+  - `src/vault/vaultView.ts`:
+    - เพิ่มปุ่ม **"ดาวน์โหลดโฟลเดอร์นี้ (.zip)"** บน Toolbar เมื่ออยู่ภายในโฟลเดอร์ย่อย
+    - เพิ่ม Sort Dropdown 6 ตัวเลือก (`updated_desc`, `created_desc`, `created_asc`, `name_asc` ภาษาไทย numeric `localeCompare`, `name_desc`, `source_asc`) บันทึกใน `localStorage` (`eduplan_vault_sort`), เรียงทั้งโฟลเดอร์และไฟล์ (โฟลเดอร์นำหน้าไฟล์เสมอ) ทำงานร่วมกับ Search และ Filter 5 ปุ่มเดิม
+
+## Phase 3: Code-Splitting (Lazy Import) + PWA (Offline Installable App)
+- **ไฟล์สร้างใหม่:**
+  - `src/thaiText.ts`: ยูทิลิตี้ข้อความไทยไร้ Dependency (`THAI_FONT`, `THAI_LANG`, `cleanThaiText`)
+  - `src/docx/lessonPlanDocx.ts`, `src/docx/rubricDocx.ts`, `src/docx/longTermDocx.ts`: แยกตัวสร้าง `.docx` ให้โหลดแบบ Dynamic Import เฉพาะตอนกดใช้งาน
+  - `public/manifest.webmanifest`: Web App Manifest (`EduPlan AI Suite`, `./index.html`, `./`, `standalone`, `#2563EB`, `#F8FAFC`, `./icons/icon.png`)
+  - `src/pwa.ts`: ตัวจัดการลงทะเบียน Service Worker (`./sw.js`, scope `./` เฉพาะ Production) และ Event `beforeinstallprompt` / `appinstalled` + `syncPwaInstallButtons()`
+- **ไฟล์ที่แก้ไข:**
+  - `src/exporter.ts`, `src/rubricExporter.ts`, `src/longTermExporter.ts`, `src/structureParser.ts`, `src/batchExporter.ts`, `src/main.ts`, `src/vault/vaultBackup.ts`, `src/classroom/excelService.ts`: เปลี่ยน `docx`, `mammoth`, `exceljs`, `pizzip`, `file-saver` เป็น Dynamic `await import(...)` ทั้งหมด
+  - `vite.config.ts`: ตั้งค่า `manualChunks` (`vendor-docx`, `vendor-mammoth`, `vendor-exceljs`, `vendor-zip`, `vendor-dexie`) และปลั๊กอิน `eduplanPwaServiceWorkerPlugin` สร้าง `dist/sw.js` ที่ Precache App Shell + Fonts + Icons + `curriculum.json` และบังคับ **`NetworkOnly`** สำหรับ `*.googleapis.com`, `accounts.google.com`, `*.workers.dev`, `script.google.com`, `generativelanguage.googleapis.com` และ OAuth `?code=&state=`
+  - `index.html`, `classroom.html`, `src/classroom/components/TopBar.ts`, `src/classroom/main.ts`: เพิ่ม `<link rel="manifest">`, `theme-color`, `apple-mobile-web-app-capable` และปุ่ม **"ติดตั้งแอป"** (ซ่อนจนกว่า `beforeinstallprompt` จะทำงาน)
+- **ผลลัพธ์ขนาด Bundle (Code-Splitting):**
+  - `dist/assets/main-*.js`: ลดลงจาก **1,517.89 kB** เหลือ **744.90 kB** (`gzip: 155.54 kB`, ลด >50%)
+  - `dist/assets/classroom-*.js`: **354.37 kB** (`gzip: 87.53 kB`) แยก `vendor-exceljs` (**940.21 kB**) ออกเป็น Lazy Chunk
+  - Lazy Vendor Chunks ที่แยกออกสำเร็จ: `vendor-docx` (`372.11 kB`), `vendor-mammoth` (`310.89 kB`), `vendor-exceljs` (`940.21 kB`), `vendor-zip` (`91.57 kB`), `vendor-dexie` (`100.39 kB`), `lessonPlanDocx`, `rubricDocx`, `longTermDocx`
+
+## Phase 4: EduPlan Class — ระบบตัดเกรดอัตโนมัติ (ปพ.5), แจ้งเตือนเสี่ยง มส & ปุ่มลูกตา
+- **ไฟล์สร้างใหม่:**
+  - `src/classroom/gradingEngine.ts`:
+    - ตัวจัดการปุ่มลูกตาแบบ View-Only ต่อห้อง (`getRoomEyeShowScores` / `setRoomEyeShowScores`, `localStorage` Key `eduplan_eye_show_scores_${roomId}`, ค่าเริ่มต้น `true` — ไม่เขียนแก้ Google Sheet/IndexedDB)
+    - แม่แบบเกรด 3 ชุด (`thai_8_level`, `pass_fail`, `quality_4_level` + `custom`), `validateThresholds()` กันคะแนนซ้ำซ้อน
+    - `computeRoomGrading()`: คำนวณงานเช็คส่งเป็น `maxScore` โดยไม่แก้ไข `assignment.submissions`, รองรับโหมด `raw` และ `percentage`, รวม `extraItems`, คำนวณเวลาเรียน/`มส`/`เสี่ยง มส` (รองรับเปิด/ปิดแปลงมาสายเป็นขาด และป้องกัน IEEE-754 floating-point error เช่น `20 * 20% = 4`, `40 * 20% = 8` รวมถึงไม่แจ้งเตือน `เสี่ยง มส` เมื่อขาด 0 คาบ), เงื่อนไข `ร` ตามงานบังคับ และลำดับความสำคัญเคร่งครัด **`มส > ร > เกรด`**
+  - `src/classroom/components/GradingTab.ts`:
+    - หน้าจอแท็บ **"สรุปผลการเรียน"** ครบชุด: การ์ดสรุป 4 ใบ, แถบเตือนคะแนนเต็มรวม != 100 ในโหมด `raw`, ปุ่มลูกตา, ตัวกรอง 4 ปุ่ม (`ทั้งหมด`, `เสี่ยง มส`, `ติด มส`, `ติด ร`), Modal ตั้งค่าเกณฑ์ (เพิ่ม/แก้ไข/ลบแถวเกรด + เวลาเรียน + คะแนนเต็มและงานบังคับรายชิ้น), Modal เพิ่มช่องคะแนนพิเศษ + กรอกคะแนน Inline, รองรับ Mobile Card Layout (`<= 768px`) และสิทธิ์ RBAC Option A (`owner`/`creator` แก้ไขและส่งขึ้น Sheet ได้; `assistant`/`viewer` เป็น Read-only แต่ใช้ปุ่มลูกตาและ Export `.xlsx` ได้)
+- **ไฟล์ที่แก้ไข:**
+  - `src/classroom/types.ts`: เพิ่ม `RoomTab = 'grading'`, `STANDARD_TABS.grading = 'สรุปผลการเรียน'`, Interfaces ของ `RoomGradingConfig`, ฟิลด์ `Classroom.gradingConfig?`, และ SVG Icons (`eye-off`, `award`, `sliders`, `shield-alert`)
+  - `src/classroom/db.ts`: อัปเดต `replaceClassroomCache()` ให้คง `prevRoom?.gradingConfig` ไว้เสมอเมื่อดึงข้อมูลจาก Google Sheet (และ `buildSyncSnapshot()` / `mergeSyncSnapshot()` ซิงก์ผ่าน `appDataFolder` อัตโนมัติ)
+  - `src/classroom/components/AssignmentsTab.ts`: เพิ่มปุ่มลูกตาซ่อน/แสดงคะแนนแบบ View-Only, แถบแจ้งสถานะเมื่อซ่อนคะแนน, แสดงป้าย `ส่งแล้ว`/`ยังไม่ส่ง` และล็อกช่องกรอกคะแนนขณะปิดตาโดยไม่แก้ไขข้อมูลใน Sheet หรือ IndexedDB
+  - `src/classroom/excelService.ts`: เพิ่มแท็บที่ 4 ชื่อ **`สรุปผลการเรียน`** (หัวตาราง Merge ฟอนต์ `TH SarabunPSK` 20pt, Frozen Header/Columns, ตารางมีเส้นขอบ, สรุปเวลาเรียน/คะแนนรายชิ้น/คะแนนพิเศษ/คะแนนรวม/เกรด/หมายเหตุ)
+  - `src/classroom/googleSheets.ts`: เพิ่ม `pushGradingSummaryToGoogleSheet(room, computed)` สร้างแท็บ `สรุปผลการเรียน` ด้วย `addSheet` หากยังไม่มี, ล้างเฉพาะแท็บ `สรุปผลการเรียน`, และเขียนด้วย `valueInputOption: 'RAW'` โดยไม่แตะต้องแท็บเช็คชื่อ/ส่งงานเดิม
+  - `src/classroom/main.ts` & `src/classroom/classroom.css`: เพิ่มแท็บนำทาง **"สรุปผลการเรียน"** (`icon('award', 17)`), เชื่อม `initPwaSupport()`, และเพิ่ม Responsive CSS (รวม Mobile Card Layout `<= 768px`)
+
+## ผลการตรวจสอบและทดสอบ (Verification Results)
+1. **TypeScript & Production Build:** `npx.cmd tsc --noEmit` + `npm.cmd run build` ผ่าน 100% (Exit Code 0, 440 modules, built in 9.24s, ไม่มี Dynamic/Static Import Warning)
+2. **Zero-Emoji & Locked-File Audit:** ผ่าน 100% (0 Emoji, 0 การแก้ไขไฟล์ล็อกทั้ง 3 ไฟล์)
+3. **End-to-End Automated Test Suite (`test_v6_all_phases.ts` — ผ่าน 100% ทุกเฟส):**
+   - **Phase 1:** ทดสอบ `convertLongTermPlanToBatchJob` (ยุบ `(ต่อ)`, ล็อก `unitHours = "......"` สำหรับปฐมนิเทศ/สอบปลายภาค, แยก K/P/A) และ `buildRubricContextFromLessonPlan` (`detectionMode: 'section_9'`, 3 แถว K/P/A + ข้อ 4)
+   - **Phase 2:** ทดสอบ `buildVaultFolderZipBlob` โฟลเดอร์ซ้อน 3 ชั้น ครบ 3 `docType` + ไฟล์ชื่อซ้ำ `(2).docx` + แตก `.zip` ตรวจ `word/document.xml` ใช้ `TH SarabunPSK` ทุกไฟล์ + Empty Folder Guard + Sort ครบ 6 แบบ
+   - **Phase 3:** ตรวจ `dist/manifest.webmanifest`, `dist/sw.js` (Precache + `NetworkOnly` ครบ 5 โดเมน), Split Chunks ทั้ง 5 ก้อน, และ Meta Tags ใน `dist/index.html` + `dist/classroom.html`
+   - **Phase 4:** ทดสอบ Eye Toggle per-room, แม่แบบเกรด 3 ชุด, `validateThresholds`, งานเช็คส่งไม่ Mutate `submissions`, โหมด `raw`/`percentage`, คำนวณ `มส`/`เสี่ยง มส` ทั้งปิด/เปิดแปลงมาสาย, IEEE-754 precision (`20 * 20% = 4`, `40 * 20% = 8`), Early-semester 0-absence guard, ลำดับความสำคัญ `มส > ร > เกรด`, และ Export `.xlsx` แล้วอ่านกลับด้วย `ExcelJS` ยืนยันครบ 4 แท็บ + ฟอนต์ `TH SarabunPSK`
+4. **บั๊กที่ตรวจเจอและแก้ไขระหว่างทดสอบ:**
+   - แก้ IEEE-754 floating-point drift ใน `gradingEngine.ts` (`Math.floor((basePeriods * (100 - minAttendancePercent)) / 100 + 1e-9)`) และเพิ่มเงื่อนไข `effectiveAbsences > 0` ก่อนเตือน `เสี่ยง มส`
+   - แก้แท็บที่ 4 ใน `excelService.ts` ให้ใช้ `addTitle()` (Merge + `TH SarabunPSK` 20pt + Frozen Pane) และส่ง `headerRows = [2]` เข้า `styleTable()` ให้ตรงมาตรฐานแท็บ 1–3
+   - ปรับ `sanitizeZipName()` ใน `vaultZipExporter.ts` ให้ยุบ `_` ซ้ำและตัด `_` หัวท้าย
+
+---
+
+# บันทึกการอัปเดตเอกสาร `can.md` เวอร์ชัน 5.0.0 ครบทุกฟังก์ชันและเครื่องมือทั้งระบบ (ReviewIDE.md)
+- วันที่และเวลา: 2026-12-10 23:04 (UTC+7)
+- **ไฟล์ที่แก้ไข:** `can.md`
+  - อัปเดตจาก v4.1.0 เป็น **v5.0.0** ครอบคลุมทุกหน้าจอ ฟังก์ชัน เครื่องมือ กฎ AI ฐานข้อมูล และสถาปัตยกรรมปัจจุบันครบ 100% เพื่อให้อ่านจบในไฟล์เดียวโดยไม่ต้องเปิดเว็บไล่ดูทีละจุด:
+    - ภาพรวม 6 โมดูลหลัก + แผนภาพสถาปัตยกรรม + ตารางฐานข้อมูล IndexedDB 3 ก้อนแยกอิสระ (`eduplan_vault_db`, `eduplan_batch_structure_db`, `eduplan_classroom`)
+    - Home Hub, Persistent BYOK Store (`EDUPLAN_BYOK_*` + Auto-Migration + ปุ่ม Trash2 SVG) & Admin KV
+    - แผนการสอน 11 หัวข้อ: Wizard/All-in-One, ช่องชั่วโมงต่อหน่วย, `STRICT_KPA_RULES`, `STRICT_ACTIVITY_SUBJECT_RULES`, `STRICT_EVALUATION_TABLE_RULES` + `normalizeEvaluationRows()` (3 แถว K/P/A), หัวแผน 5 แถว × 2 คอลัมน์, ข้อ 4 รวม `(K)/(P)/(A)`
+    - Multi-Instrument Rubric (`MultiRubricData` + `normalizeAndMergeRubrics` ยุบรวม K+P อัตโนมัติ)
+    - โครงการจัดการเรียนรู้ระยะยาว 5 ส่วน
+    - Batch Course Structure `.docx`: Two-Tier Priority Unit & Unit Hours Extractor (EDUPLAN 6 คอลัมน์ -> General Fallback) + Smart Matching 3 ระดับ + Plan Inspector 9 หมวด + Sequential Queue + ZIP/Vault
+    - EduPlan Class: Persistent Google Login (OAuth Authorization Code + AES-256-GCM Refresh Token ผ่าน Worker), ExcelJS 6-Color Mapper, Master Roster Sync, Live Pull `batchGet`, RBAC 5 คน, Mobile Card Layout & Spotlight Tour 23 ขั้นตอน
+    - Local Document Vault: โฟลเดอร์ซ้อนไม่จำกัดชั้น, Drag & Drop, Unified A4 Viewer, Backup `.json` (Merge/Replace)
+    - Security Hardening, CI/CD GitHub Actions (`upload-pages-artifact@v4` + 2-Job `build` -> `deploy`), สารบัญไฟล์ครบทุกไฟล์จริง, และบทวิเคราะห์ข้อดี-ข้อเสีย-ข้อเสนอแนะ
+
+---
+
 # บันทึกการแก้ไข GitHub Pages Deployment Error (`No artifacts named "github-pages"`) (ReviewIDE.md)
 - วันที่และเวลา: 2026-12-10 22:36 (UTC+7)
 - **สาเหตุ:** `.github/workflows/deploy.yml` เดิมใช้ `actions/upload-pages-artifact@v3` และรัน step `upload-pages-artifact` ติดกับ `actions/deploy-pages@v4` ใน Job เดียวกัน (`build-and-deploy`) ทำให้เกิดปัญหา Artifact API v3/v4 mismatch และ Race Condition ที่ Metadata ของ `github-pages` ยังไม่ถูก Index ทันตอน `deploy-pages@v4` เรียกหา

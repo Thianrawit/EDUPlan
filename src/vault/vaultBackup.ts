@@ -8,7 +8,6 @@
  * ============================================================
  */
 
-import { saveAs } from 'file-saver';
 import {
   VAULT_SOURCE_META,
   deepClone,
@@ -92,6 +91,7 @@ export async function exportVaultBackupJson(): Promise<void> {
     const jsonStr = JSON.stringify(backup, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
     const filename = `EduPlan_Vault_Backup_${formatLocalYyyyMmDd()}.json`;
+    const { saveAs } = await import('file-saver');
     saveAs(blob, filename);
 
     showVaultToast(

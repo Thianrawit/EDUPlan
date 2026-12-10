@@ -26,6 +26,7 @@ import {
   type SubmissionStatus,
 } from '../types';
 import { confirmDialog, openModal, toast, withBusy } from './ColumnMapperModal';
+import { getRoomEyeShowScores, setRoomEyeShowScores } from '../gradingEngine';
 
 const openedAssignment: Record<string, string | null> = {};
 
@@ -282,17 +283,25 @@ export async function renderAssignments(
       root.querySelector('[data-dirty]')?.classList.toggle('hidden', !v);
     };
 
+    let showScores = getRoomEyeShowScores(room.id);
+
     const summary = () => {
-      const sent = students.filter((s) => draft[s.id].status === 'submitted').length;
+      const sent = students.filter((s) => draft[s.id].status === 'submitted' || draft[s.id].score !== null).length;
       const scores = students.map((s) => draft[s.id].score).filter((x): x is number => x !== null);
       const avg = scores.length ? (scores.reduce((x, y) => x + y, 0) / scores.length).toFixed(2) : '-';
       return `
         <span class="cr-sum cr-sum--present">ส่งแล้ว: <b>${sent}</b> คน</span>
         <span class="cr-sum cr-sum--absent">ยังไม่ส่ง: <b>${students.length - sent}</b> คน</span>
-        <span class="cr-sum cr-sum--none">ใส่คะแนนแล้ว: <b>${scores.length}</b> คน · เฉลี่ย ${avg}</span>`;
+        ${
+          showScores
+            ? `<span class="cr-sum cr-sum--none">ใส่คะแนนแล้ว: <b>${scores.length}</b> คน · เฉลี่ย ${avg}</span>`
+            : `<span class="cr-sum cr-sum--none">${icon('eye-off', 13)} กำลังซ่อนคะแนน</span>`
+        }`;
     };
 
-    root.innerHTML = `
+    const renderDetailContent = () => {
+      const scoreLocked = isViewer || !showScores;
+      root.innerHTML = `
       <div class="cr-detail-head">
         <button type="button" class="cr-btn cr-btn--outline cr-btn--sm" data-back>
           ${icon('arrow-left', 15)}
@@ -302,25 +311,40 @@ export async function renderAssignments(
           <h2 class="cr-h2">${escapeHtml(a.title)}</h2>
           <p class="cr-muted">วันที่สั่ง ${formatThaiDate(a.assignedDate)} · กำหนดส่ง ${formatThaiDate(a.dueDate)} · คะแนนเต็ม ${a.maxScore ?? 'ไม่กำหนด'}</p>
         </div>
-        ${
-          !isViewer
-            ? `<button type="button" class="cr-btn cr-btn--soft-green cr-btn--sm ml-auto" data-all-submitted ${students.length ? '' : 'disabled'}>
-                ${icon('check-all', 16)}
-                <span>ส่งแล้วทั้งหมด</span>
-              </button>`
-            : ''
-        }
+        <div class="flex flex-wrap items-center gap-2 ml-auto">
+          <button type="button" class="cr-btn cr-btn--sm ${showScores ? 'cr-btn--outline' : 'cr-btn--eye-hidden'}" data-eye-toggle aria-pressed="${!showScores}" title="${showScores ? 'ซ่อนตัวเลขคะแนนบนหน้าจอ (ไม่กระทบ Google Sheet)' : 'แสดงตัวเลขคะแนนและปลดล็อกช่องกรอกคะแนน'}">
+            ${icon(showScores ? 'eye' : 'eye-off', 15)}
+            <span>${showScores ? 'แสดงคะแนน' : 'กำลังซ่อนคะแนน'}</span>
+          </button>
+          ${
+            !isViewer
+              ? `<button type="button" class="cr-btn cr-btn--soft-green cr-btn--sm" data-all-submitted ${students.length ? '' : 'disabled'}>
+                  ${icon('check-all', 16)}
+                  <span>ส่งแล้วทั้งหมด</span>
+                </button>`
+              : ''
+          }
+        </div>
       </div>
+      ${
+        !showScores
+          ? `<div class="cr-eye-banner" role="status">
+              ${icon('eye-off', 16)}
+              <span>กำลังซ่อนคะแนน — กดไอคอนลูกตาเพื่อแสดงและแก้ไขคะแนน (โหมดแสดงผลบนหน้าจอเท่านั้น ไม่เปลี่ยนแปลงข้อมูลใน Google Sheet)</span>
+            </div>`
+          : ''
+      }
       ${
         students.length
           ? `<div class="cr-table-wrap cr-table-wrap--cards">
               <table class="cr-table cr-table--att cr-table--asg-check">
-                <thead><tr><th class="w-16 text-center">เลขที่</th><th class="w-36">รหัสนักเรียน</th><th>ชื่อ-นามสกุล</th><th class="w-[230px] text-center">สถานะการส่ง</th><th class="w-44 text-center">คะแนน${a.maxScore !== null ? ` (เต็ม ${a.maxScore})` : ''}</th></tr></thead>
+                <thead><tr><th class="w-16 text-center">เลขที่</th><th class="w-36">รหัสนักเรียน</th><th>ชื่อ-นามสกุล</th><th class="w-[230px] text-center">สถานะการส่ง</th><th class="w-44 text-center">${showScores ? `คะแนน${a.maxScore !== null ? ` (เต็ม ${a.maxScore})` : ''}` : 'สถานะคะแนน'}</th></tr></thead>
                 <tbody>
                   ${students
                     .map((s: Student) => {
                       const d = draft[s.id];
-                      return `<tr data-row="${s.id}" class="${d.status === 'submitted' ? 'is-present' : ''}">
+                      const isDone = d.score !== null || d.status === 'submitted';
+                      return `<tr data-row="${s.id}" class="${isDone ? 'is-present' : ''}">
                         <td class="text-center cr-num cr-cell-no">${escapeHtml(s.number)}</td>
                         <td class="cr-num cr-cell-code" data-empty="${s.studentCode ? '0' : '1'}">${escapeHtml(s.studentCode) || '<span class="cr-faint">-</span>'}</td>
                         <td class="cr-cell-name">${escapeHtml(s.fullName)}</td>
@@ -333,7 +357,11 @@ export async function renderAssignments(
                               .join('')}
                           </div>
                         </td>
-                        <td class="cr-cell-score" data-label="คะแนน${a.maxScore !== null ? ` (เต็ม ${a.maxScore})` : ''}"><input type="number" inputmode="decimal" min="0" ${a.maxScore !== null ? `max="${a.maxScore}"` : ''} step="0.5" class="cr-input cr-input--score" data-score="${s.id}" value="${d.score ?? ''}" placeholder="${isViewer ? '-' : 'ใส่คะแนน'}" aria-label="คะแนนของ ${escapeHtml(s.fullName)}" ${isViewer ? 'disabled readonly' : ''} /></td>
+                        <td class="cr-cell-score" data-label="${showScores ? `คะแนน${a.maxScore !== null ? ` (เต็ม ${a.maxScore})` : ''}` : 'สถานะคะแนน'}">${
+                          showScores
+                            ? `<input type="number" inputmode="decimal" min="0" ${a.maxScore !== null ? `max="${a.maxScore}"` : ''} step="0.5" class="cr-input cr-input--score" data-score="${s.id}" value="${d.score ?? ''}" placeholder="${scoreLocked ? '-' : 'ใส่คะแนน'}" aria-label="คะแนนของ ${escapeHtml(s.fullName)}" ${scoreLocked ? 'disabled readonly' : ''} />`
+                            : `<span class="cr-badge ${isDone ? 'cr-badge--green' : 'cr-badge--red'}" data-eye-status="${s.id}">${icon(isDone ? 'check' : 'x', 13)}<span>${isDone ? SUBMISSION_LABEL.submitted : SUBMISSION_LABEL.missing}</span></span>`
+                        }</td>
                       </tr>`;
                     })
                     .join('')}
@@ -348,7 +376,7 @@ export async function renderAssignments(
           ${
             isViewer
               ? roleBadgeHtml('viewer', 'โหมดผู้ชม (ดูได้อย่างเดียว)')
-              : `<span class="cr-unsaved hidden" data-dirty><span class="cr-dot cr-dot--amber"></span><span>ยังไม่ได้บันทึก</span></span>
+              : `<span class="cr-unsaved ${dirty ? '' : 'hidden'}" data-dirty><span class="cr-dot cr-dot--amber"></span><span>ยังไม่ได้บันทึก</span></span>
                  <button type="button" class="cr-btn cr-btn--primary" data-save ${students.length ? '' : 'disabled'}>
                    ${icon('check', 16)}
                    <span>บันทึกการส่งงาน</span>
@@ -356,16 +384,25 @@ export async function renderAssignments(
           }
         </div>
       </div>`;
+    };
+
+    renderDetailContent();
 
     const refreshRow = (sid: string) => {
       const tr = root.querySelector<HTMLElement>(`tr[data-row="${sid}"]`);
       if (!tr) return;
-      tr.className = draft[sid].status === 'submitted' ? 'is-present' : '';
+      const isDone = draft[sid].score !== null || draft[sid].status === 'submitted';
+      tr.className = isDone ? 'is-present' : '';
       tr.querySelectorAll<HTMLButtonElement>('[data-st]').forEach((b) => {
         const on = draft[sid].status === b.dataset.st;
         b.classList.toggle('is-on', on);
         b.setAttribute('aria-checked', String(on));
       });
+      const eyeBadge = tr.querySelector<HTMLElement>(`[data-eye-status="${sid}"]`);
+      if (eyeBadge) {
+        eyeBadge.className = `cr-badge ${isDone ? 'cr-badge--green' : 'cr-badge--red'}`;
+        eyeBadge.innerHTML = `${icon(isDone ? 'check' : 'x', 13)}<span>${isDone ? SUBMISSION_LABEL.submitted : SUBMISSION_LABEL.missing}</span>`;
+      }
       const sumEl = root.querySelector('[data-summary]');
       if (sumEl) sumEl.innerHTML = summary();
     };
@@ -375,6 +412,12 @@ export async function renderAssignments(
 
     root.onclick = async (e) => {
       const t = e.target as HTMLElement;
+      if (t.closest('[data-eye-toggle]')) {
+        showScores = !showScores;
+        setRoomEyeShowScores(room.id, showScores);
+        renderDetailContent();
+        return;
+      }
       if (t.closest('[data-back]')) {
         if (await leave()) {
           assignments = sortAssignments(await getAssignments(room.id));

@@ -6,7 +6,6 @@
  * ============================================================
  */
 
-import mammoth from 'mammoth';
 import {
   loadCurriculum,
   findStandardByCode,
@@ -1927,7 +1926,8 @@ export async function parseCourseStructureDocx(
   onStatus?.('กำลังอ่านโครงสร้างตารางจากไฟล์ Word (.docx)...');
   const arrayBuffer = await file.arrayBuffer();
 
-  // แปลง .docx เป็น HTML ด้วย mammoth โดยตัดรูปภาพออกทั้งหมดเพื่อความเร็วและประหยัดหน่วยความจำ/Token
+  // แปลง .docx เป็น HTML ด้วย mammoth (Lazy-load เฉพาะตอนอัปโหลดไฟล์) โดยตัดรูปภาพออกทั้งหมด
+  const { default: mammoth } = await import('mammoth');
   const mammothRes = await mammoth.convertToHtml(
     { arrayBuffer },
     {

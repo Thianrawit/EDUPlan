@@ -101,12 +101,18 @@ import {
   copySingleRubricTableToClipboard,
   copyAllRubricTablesToClipboard,
 } from './exporter';
-import mammoth from 'mammoth';
 import { longTermController } from './longTermModule';
 import { batchStructureController } from './batchStructureView';
 import { vaultController } from './vault/vaultView';
 import { configureVaultNavigation, openSaveToVaultModal } from './vault/saveModal';
 import { deepClone } from './vault/vaultDb';
+import {
+  buildRubricContextFromLessonPlan,
+  configurePipelineBridge,
+  convertLongTermPlanToBatchJob,
+  triggerSendLessonPlanToRubric,
+} from './pipelineBridge';
+import { initPwaSupport } from './pwa';
 
 // ============================================================
 // State
@@ -3737,7 +3743,8 @@ function setupRubricModule() {
 
     try {
       const arrayBuffer = await file.arrayBuffer();
-      // ใช้ convertToHtml พร้อมตัด <img>/base64 ออกทั้งหมด เพื่อรักษาโครงสร้างตารางและประหยัด Token
+      // ใช้ convertToHtml (Lazy-load mammoth) พร้อมตัด <img>/base64 ออกทั้งหมด เพื่อรักษาโครงสร้างตารางและประหยัด Token
+      const { default: mammoth } = await import('mammoth');
       const htmlResult = await mammoth.convertToHtml(
         { arrayBuffer },
         {
@@ -3766,6 +3773,7 @@ function setupRubricModule() {
       if (fileDetailsEl) {
         fileDetailsEl.textContent = `${formatFileSize(file.size)} • ${extraction.rawTextLength.toLocaleString()} ตัวอักษร • ${modeText}`;
       }
+      if (removeFileBtn) removeFileBtn.textContent = 'เปลี่ยนไฟล์';
 
       if (dropzone) dropzone.classList.add('hidden');
       if (fileInfoBox) fileInfoBox.classList.remove('hidden');
@@ -3814,6 +3822,7 @@ function setupRubricModule() {
       rubricState.fileName = '';
       rubricState.fileSize = 0;
       if (fileInput) fileInput.value = '';
+      if (removeFileBtn) removeFileBtn.textContent = 'เปลี่ยนไฟล์';
       if (fileInfoBox) fileInfoBox.classList.add('hidden');
       if (dropzone) dropzone.classList.remove('hidden');
     });
@@ -4261,6 +4270,19 @@ async function init() {
   });
 
   // Export & Print & Save-to-Vault buttons
+  document.getElementById('btn-send-lesson-rubric')?.addEventListener('click', () => {
+    if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+      document.activeElement.blur();
+    }
+    if (!state.lessonPlanData && !state.generatedPlan) {
+      showToast('ยังไม่มีแผนการสอนสำหรับส่งสร้างรูบริก กรุณาสร้างแผนก่อน', 'error');
+      return;
+    }
+    const lp = deepClone(
+      state.lessonPlanData || parseLessonPlanResponse(state.generatedPlan, buildInputFromState())
+    );
+    void triggerSendLessonPlanToRubric(lp, lp.topic || lp.plan_name);
+  });
   document.getElementById('btn-save-lesson-vault')?.addEventListener('click', handleSaveLessonPlanToVault);
   document.getElementById('btn-copy-all')?.addEventListener('click', handleCopyAll);
   document.getElementById('btn-export-docx')?.addEventListener('click', handleExportDocx);
@@ -4302,6 +4324,64 @@ async function init() {
     void vaultController.open(targetFolderId);
   });
 
+  // Zero-Reupload Cross-Module Pipeline Bridge (v6.0 Phase 1)
+  configurePipelineBridge({
+    onSendLongTermToBatch: async lt => {
+      const byok = getByokConfig();
+      if (!byok.enabled || !byok.apiKey) {
+        batchStructureController.openByokGatekeeperModal();
+        return;
+      }
+      const viewerOverlay = document.getElementById('vault-viewer-overlay');
+      if (viewerOverlay) {
+        viewerOverlay.remove();
+        document.body.style.overflow = '';
+      }
+      const job = convertLongTermPlanToBatchJob(lt);
+      await batchStructureController.loadJobFromExternal(job);
+    },
+    onSendLessonPlanToRubric: (lp, displayLabel) => {
+      const viewerOverlay = document.getElementById('vault-viewer-overlay');
+      if (viewerOverlay) {
+        viewerOverlay.remove();
+        document.body.style.overflow = '';
+      }
+      const extraction = buildRubricContextFromLessonPlan(lp);
+      const topicTitle = (displayLabel || extraction.lessonTopic || 'แผนการจัดการเรียนรู้').trim();
+
+      rubricState.file = null;
+      rubricState.fileName = topicTitle;
+      rubricState.fileSize = 0;
+      rubricState.extractedText = extraction.fullPlanCompact;
+      rubricState.extraction = extraction;
+
+      const dropzone = document.getElementById('rubric-dropzone');
+      const fileInfoBox = document.getElementById('rubric-file-info');
+      const fileNameEl = document.getElementById('rubric-filename');
+      const fileDetailsEl = document.getElementById('rubric-filedetails');
+      const removeFileBtn = document.getElementById('btn-rubric-remove-file');
+      const fileInput = document.getElementById('rubric-file-input') as HTMLInputElement | null;
+
+      if (fileInput) fileInput.value = '';
+      if (fileNameEl) {
+        fileNameEl.textContent = `นำเข้าจากแผน: ${topicTitle} (พร้อมสร้างเกณฑ์รูบริก)`;
+      }
+      if (fileDetailsEl) {
+        const gradePart = extraction.gradeLevel ? `ระดับชั้น ${extraction.gradeLevel} • ` : '';
+        fileDetailsEl.textContent = `${gradePart}ดึงตารางข้อ 9 และจุดประสงค์ K-P-A โดยตรง (0 Token) • เลือกระดับคุณภาพแล้วกดปุ่มสร้างเกณฑ์รูบริก`;
+      }
+      if (removeFileBtn) {
+        removeFileBtn.textContent = 'เปลี่ยนเป็นอัปโหลดไฟล์ .docx';
+      }
+      if (dropzone) dropzone.classList.add('hidden');
+      if (fileInfoBox) fileInfoBox.classList.remove('hidden');
+
+      switchMainView('rubric');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(`นำเข้าข้อมูลจากแผน "${topicTitle}" พร้อมสร้างเกณฑ์รูบริกแล้ว`, 'success');
+    },
+  });
+
   // Restore Draft if exists
   const hasDraft = loadDraftFromLocalStorage();
   if (hasDraft) {
@@ -4313,6 +4393,7 @@ async function init() {
 
   // Initial View
   switchMainView('home');
+  initPwaSupport();
 }
 
 function populateAllInOneGrades() {

@@ -2,10 +2,10 @@
 // EDUPLAN Classroom — Excel Service (ExcelJS)
 // อ่าน .xlsx (Dynamic Header Row + Merged Cells) และส่งออก .xlsx 3 แท็บ
 // ============================================================
-import { saveAs } from 'file-saver';
 import type { Workbook, Worksheet, Cell } from 'exceljs';
 import {
   ATTENDANCE_LABEL,
+  STANDARD_TABS,
   SUBMISSION_LABEL,
   classroomTitle,
   formatThaiDate,
@@ -20,6 +20,7 @@ import {
   type SheetMerge,
   type Student,
 } from './types';
+import { computeRoomGrading } from './gradingEngine';
 
 async function loadExcelJS(): Promise<typeof import('exceljs')> {
   const mod = await import('exceljs');
@@ -337,8 +338,66 @@ export async function exportClassroomXlsx(
   const f3 = 3 + students.length;
   styleTable(ws3, [2], 3, f3 - 1, [f3, f3 + 1, f3 + 2]);
 
+  // Tab 4: สรุปผลการเรียน (ปพ.5)
+  const grading = computeRoomGrading(c, students, sessions, assignments);
+  const ws4 = wb.addWorksheet(STANDARD_TABS.grading, { views: [{ state: 'frozen', ySplit: 2, xSplit: 3 }] });
+  const modeLabel = grading.config.calcMode === 'percentage' ? 'ร้อยละ (%)' : `คะแนนดิบ (เต็ม ${grading.totalMaxScore})`;
+  const gradeHead = [
+    'เลขที่',
+    'รหัสนักเรียน',
+    'ชื่อ-นามสกุล',
+    'เวลาเรียน (%)',
+    'สถานะเวลาเรียน',
+    ...grading.includedAssignments.map((a) => `${a.title} (${grading.config.assignmentRules[a.id]?.maxScore ?? 0})`),
+    ...grading.config.extraItems.map((ex) => `${ex.title} (${ex.maxScore})`),
+    grading.config.calcMode === 'percentage' ? 'คะแนนรวม (%)' : `คะแนนรวม (${grading.totalMaxScore})`,
+    'เกรดที่ได้',
+    'หมายเหตุ',
+  ];
+  addTitle(ws4, `สรุปผลการเรียน ${title} (${modeLabel})`, gradeHead.length);
+  ws4.addRow(gradeHead);
+
+  grading.rows.forEach((row) => {
+    const attText =
+      row.attendanceStatus === 'ms'
+        ? grading.config.specialMsLabel
+        : row.attendanceStatus === 'risk_ms'
+          ? `เสี่ยง มส (ขาดได้อีก ${Math.max(0, row.remainingAllowedAbsences)} คาบ)`
+          : 'ปกติ';
+    const asgScores = grading.includedAssignments.map((a) => {
+      const cell = row.assignmentCells.find((x) => x.assignmentId === a.id);
+      return cell ? cell.computedScore : 0;
+    });
+    const extraScores = row.extraCells.map((ex) => (ex.rawScore !== null ? ex.rawScore : '-'));
+    ws4.addRow([
+      row.student.number,
+      row.student.studentCode,
+      row.student.fullName,
+      `${row.attendancePercent}%`,
+      attText,
+      ...asgScores,
+      ...extraScores,
+      row.effectiveScore,
+      row.finalGrade,
+      row.remark || '-',
+    ]);
+  });
+
+  ws4.addRow([
+    '',
+    '',
+    `สรุปห้องเรียน: ทั้งหมด ${grading.stats.totalStudents} คน | ผ่าน ${grading.stats.passedCount} คน | เสี่ยง มส ${grading.stats.riskMsCount} คน | ติด มส ${grading.stats.msCount} คน | ติด ร ${grading.stats.rCount} คน | เฉลี่ย ${grading.stats.averageScore}`,
+  ]);
+
+  ws4.columns = gradeHead.map((_, i) => ({
+    width: i === 0 ? 9 : i === 1 ? 16 : i === 2 ? 32 : i === gradeHead.length - 1 ? 36 : 16,
+  }));
+  const f4 = 3 + grading.rows.length;
+  styleTable(ws4, [2], 3, f4 - 1, [f4]);
+
   const buf = await wb.xlsx.writeBuffer();
   const safe = classroomTitle(c).replace(/[\\/:*?"<>|]/g, '-');
+  const { saveAs } = await import('file-saver');
   saveAs(
     new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
     `EDUPLAN_${safe}_${c.term}-${c.academicYear}.xlsx`,

@@ -1,0 +1,26 @@
+{
+  "name": "EduPlan AI Suite",
+  "short_name": "EduPlan AI",
+  "description": "ระบบสร้างแผนการจัดการเรียนรู้ เกณฑ์รูบริก โครงการระยะยาว คลังเก็บเอกสาร และจัดการห้องเรียนสำหรับครูไทย",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#2563EB",
+  "background_color": "#F8FAFC",
+  "lang": "th",
+  "icons": [
+    {
+      "src": "./icons/icon.png",
+      "sizes": "192x192 512x512 1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon.png",
+      "sizes": "512x512 1024x1024",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

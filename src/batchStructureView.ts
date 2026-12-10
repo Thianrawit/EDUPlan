@@ -137,10 +137,27 @@ class BatchStructureController {
     this.renderWorkspace();
   }
 
+  public async loadJobFromExternal(job: CourseStructureBatchJob): Promise<boolean> {
+    if (!this.hasActiveByok()) {
+      this.openByokGatekeeperModal();
+      return false;
+    }
+    await saveBatchJobToDb(job);
+    setActiveBatchJob(job);
+    this.callbacks?.switchMainView('batch-structure');
+    this.renderWorkspace();
+    this.callbacks?.showToast(
+      `นำเข้าโครงสร้างจากโครงการระยะยาวสำเร็จ (${job.plans.length} แผน) พร้อมตรวจสอบและสั่งสร้างได้ทันที`,
+      'success'
+    );
+    return true;
+  }
+
   public openByokGatekeeperModal(): void {
     this.ensureModalsMounted();
     const modal = document.getElementById('bs-byok-gatekeeper-modal');
     if (modal) {
+      modal.style.zIndex = '11500';
       modal.style.display = 'flex';
       modal.classList.remove('hidden');
     }
@@ -156,6 +173,8 @@ class BatchStructureController {
 
   private openSettingsAndFocusApiKey(): void {
     this.closeByokGatekeeperModal();
+    const settingsModal = document.getElementById('settings-modal-overlay');
+    if (settingsModal) settingsModal.style.zIndex = '11500';
     const openSettingsBtn = document.getElementById('btn-open-settings');
     openSettingsBtn?.click();
 

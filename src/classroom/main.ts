@@ -40,11 +40,13 @@ import {
 } from './types';
 import { renderAssignments } from './components/AssignmentsTab';
 import { renderAttendance } from './components/AttendanceTab';
+import { renderGrading } from './components/GradingTab';
 import { renderHub } from './components/ClassroomHub';
 import { openCollaboratorModal } from './components/CollaboratorModal';
 import { confirmDialog, toast, withBusy } from './components/ColumnMapperModal';
 import { renderSettings } from './components/SettingsTab';
 import { maybeShowFirstVisitTutorial, mountTopBar, refreshTopBar, setTopBarBackHandler, setTopBarSyncHandler } from './components/TopBar';
+import { initPwaSupport } from '../pwa';
 
 interface RouteState {
   view: 'hub' | 'room';
@@ -52,7 +54,7 @@ interface RouteState {
   tab: RoomTab;
 }
 
-const VALID_TABS: RoomTab[] = ['attendance', 'assignments', 'settings'];
+const VALID_TABS: RoomTab[] = ['attendance', 'assignments', 'grading', 'settings'];
 
 function parseHash(): RouteState {
   const raw = window.location.hash.replace(/^#\/?/, '');
@@ -263,7 +265,7 @@ async function bootstrap(): Promise<void> {
           </div>
         </div>
 
-        <nav class="cr-tabs ${!canSeeSettings ? 'cr-tabs--2' : ''}" role="tablist" aria-label="เมนูจัดการห้องเรียน">
+        <nav class="cr-tabs ${canSeeSettings ? 'cr-tabs--4' : 'cr-tabs--3'}" role="tablist" aria-label="เมนูจัดการห้องเรียน">
           <button type="button" role="tab" aria-selected="${route.tab === 'attendance'}" class="cr-tab ${route.tab === 'attendance' ? 'is-active' : ''}" data-tab="attendance">
             ${icon('calendar', 17)}
             <span>การมาเรียน</span>
@@ -271,6 +273,10 @@ async function bootstrap(): Promise<void> {
           <button type="button" role="tab" aria-selected="${route.tab === 'assignments'}" class="cr-tab ${route.tab === 'assignments' ? 'is-active' : ''}" data-tab="assignments">
             ${icon('clipboard', 17)}
             <span>การส่งงาน</span>
+          </button>
+          <button type="button" role="tab" aria-selected="${route.tab === 'grading'}" class="cr-tab ${route.tab === 'grading' ? 'is-active' : ''}" data-tab="grading">
+            ${icon('award', 17)}
+            <span>สรุปผลการเรียน</span>
           </button>
           ${
             canSeeSettings
@@ -350,6 +356,8 @@ async function bootstrap(): Promise<void> {
       await renderAttendance(panel, room, ctx, currentRole);
     } else if (route.tab === 'assignments') {
       await renderAssignments(panel, room, ctx, currentRole);
+    } else if (route.tab === 'grading') {
+      await renderGrading(panel, room, ctx, currentRole);
     } else if (canSeeSettings) {
       await renderSettings(panel, room, ctx, currentRole);
     } else {
@@ -526,6 +534,7 @@ async function bootstrap(): Promise<void> {
 
   await render();
   maybeShowFirstVisitTutorial();
+  initPwaSupport();
 }
 
 void bootstrap();

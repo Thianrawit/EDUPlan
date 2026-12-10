@@ -9,25 +9,6 @@
  */
 
 import {
-  Document,
-  Packer,
-  Paragraph,
-  TextRun,
-  Table,
-  TableRow,
-  TableCell,
-  WidthType,
-  AlignmentType,
-  BorderStyle,
-  TableLayoutType,
-  ShadingType,
-  VerticalAlign,
-  convertInchesToTwip,
-} from 'docx';
-import { saveAs } from 'file-saver';
-import {
-  formatRubricDomainsLabel,
-  getRubricDomains,
   isMultiRubricData,
   type AnyRubricPayload,
   type MultiRubricData,
@@ -36,49 +17,7 @@ import {
 } from './types';
 import { getRubricScaleInfo } from './templates';
 import { copyRichText } from './exporter';
-import { THAI_FONT, THAI_LANG, cleanThaiText } from './longTermExporter';
-
-const A4_WIDTH_DXA = 11906;
-const A4_HEIGHT_DXA = 16838;
-const MARGIN_1_INCH_DXA = 1440; // 1 inch
-const CONTENT_WIDTH_DXA = 9000; // ล็อกความกว้างไม่ให้ล้นขอบ A4
-
-const noBorderSpec = {
-  style: BorderStyle.NONE,
-  size: 0,
-  color: 'FFFFFF',
-};
-
-const noBorders = {
-  top: noBorderSpec,
-  bottom: noBorderSpec,
-  left: noBorderSpec,
-  right: noBorderSpec,
-  insideHorizontal: noBorderSpec,
-  insideVertical: noBorderSpec,
-};
-
-const singleBorderSpec = {
-  style: BorderStyle.SINGLE,
-  size: 1, // 0.5pt
-  color: '000000',
-};
-
-const tableBorders = {
-  top: singleBorderSpec,
-  bottom: singleBorderSpec,
-  left: singleBorderSpec,
-  right: singleBorderSpec,
-  insideHorizontal: singleBorderSpec,
-  insideVertical: singleBorderSpec,
-};
-
-const CELL_MARGINS = {
-  top: 100,
-  bottom: 100,
-  left: 140,
-  right: 140,
-};
+import { cleanThaiText } from './thaiText';
 
 function escapeHtml(text: unknown): string {
   if (text === null || text === undefined) return '';
@@ -90,265 +29,25 @@ function escapeHtml(text: unknown): string {
     .replace(/'/g, '&#039;');
 }
 
-function makeThaiRun(
-  text: string,
-  options: { bold?: boolean; size?: number; italics?: boolean; color?: string } = {}
-): TextRun {
-  return new TextRun({
-    text: cleanThaiText(text),
-    font: THAI_FONT,
-    language: THAI_LANG,
-    size: options.size ?? 32, // 16pt
-    bold: options.bold ?? false,
-    italics: options.italics ?? false,
-    color: options.color,
-  });
-}
-
-function makeMultilineParagraphs(
-  text: string,
-  options: { bold?: boolean; alignment?: (typeof AlignmentType)[keyof typeof AlignmentType] } = {}
-): Paragraph[] {
-  const cleaned = cleanThaiText(text) || '-';
-  const lines = cleaned.split(/\r?\n/).filter(Boolean);
-  if (lines.length === 0) lines.push('-');
-  return lines.map(
-    line =>
-      new Paragraph({
-        alignment: options.alignment ?? AlignmentType.LEFT,
-        spacing: { before: 40, after: 40, line: 260 },
-        children: [makeThaiRun(line, { bold: options.bold ?? false, size: 32 })],
-      })
-  );
-}
-
-// ============================================================
-// Multi-Instrument Rubric — DOCX Builders
-// ============================================================
-
 /**
- * สร้างตารางรูบริก 1 เครื่องมือการวัด (ความกว้างรวม 9,000 DXA, TableLayoutType.FIXED)
+ * สร้าง Blob ไฟล์ Word (.docx) สำหรับ Multi-Instrument Rubric (Lazy-load `docx`)
  */
-export function createMultiInstrumentDocxTable(
-  rubric: RubricInstrumentTable,
-  scaleLabels: string[]
-): Table {
-  const numLevels = Math.max(1, scaleLabels.length);
-  // คอลัมน์ที่ 1 ~1800–2000 DXA, ที่เหลือแบ่งเท่ากันทุกคอลัมน์ระดับคะแนน รวม 9,000 DXA เป๊ะ
-  const baseLevelColWidth = Math.floor((CONTENT_WIDTH_DXA - 1900) / numLevels);
-  const aspectColWidth = CONTENT_WIDTH_DXA - baseLevelColWidth * numLevels;
-  const columnWidths = [aspectColWidth, ...Array(numLevels).fill(baseLevelColWidth)];
-
-  const headerRow = new TableRow({
-    tableHeader: true,
-    children: [
-      new TableCell({
-        width: { size: aspectColWidth, type: WidthType.DXA },
-        borders: tableBorders,
-        shading: { fill: 'F8FAFC', type: ShadingType.CLEAR },
-        margins: CELL_MARGINS,
-        verticalAlign: VerticalAlign.CENTER,
-        children: [
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { before: 40, after: 40, line: 260 },
-            children: [makeThaiRun('ประเด็นการประเมิน', { bold: true, size: 32 })],
-          }),
-        ],
-      }),
-      ...scaleLabels.map(
-        lbl =>
-          new TableCell({
-            width: { size: baseLevelColWidth, type: WidthType.DXA },
-            borders: tableBorders,
-            shading: { fill: 'F8FAFC', type: ShadingType.CLEAR },
-            margins: CELL_MARGINS,
-            verticalAlign: VerticalAlign.CENTER,
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                spacing: { before: 40, after: 40, line: 260 },
-                children: [makeThaiRun(lbl, { bold: true, size: 32 })],
-              }),
-            ],
-          })
-      ),
-    ],
-  });
-
-  const bodyRows = (rubric.criteria || []).map(row => {
-    const descCells = Array.from({ length: numLevels }, (_, idx) => {
-      const descText = row.descriptors?.[idx] || '-';
-      return new TableCell({
-        width: { size: baseLevelColWidth, type: WidthType.DXA },
-        borders: tableBorders,
-        margins: CELL_MARGINS,
-        verticalAlign: VerticalAlign.TOP,
-        children: makeMultilineParagraphs(descText, { bold: false }),
-      });
-    });
-
-    return new TableRow({
-      children: [
-        new TableCell({
-          width: { size: aspectColWidth, type: WidthType.DXA },
-          borders: tableBorders,
-          margins: CELL_MARGINS,
-          verticalAlign: VerticalAlign.TOP,
-          children: makeMultilineParagraphs(row.aspect || '-', { bold: true }),
-        }),
-        ...descCells,
-      ],
-    });
-  });
-
-  return new Table({
-    width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
-    columnWidths,
-    layout: TableLayoutType.FIXED,
-    borders: tableBorders,
-    rows: [headerRow, ...bodyRows],
-  });
+export async function buildMultiRubricDocxBlob(data: MultiRubricData): Promise<Blob> {
+  const { buildMultiRubricDocxBlob: buildBlob } = await import('./docx/rubricDocx');
+  return await buildBlob(data);
 }
 
 /**
- * สร้างตาราง "เกณฑ์การให้คะแนน" ไร้เส้นขอบ 3 คอลัมน์ เยื้องซ้าย (~800 DXA) ต่อท้ายใต้แต่ละตาราง
- */
-export function createMultiScoringGuideDocxElements(
-  scoringGuide: { score: number; label: string }[]
-): (Paragraph | Table)[] {
-  const GUIDE_WIDTHS = [1500, 1200, 5500]; // รวม 8,200 DXA + indent 800 = 9,000 DXA
-
-  const heading = new Paragraph({
-    alignment: AlignmentType.LEFT,
-    indent: { left: 500 },
-    spacing: { before: 220, after: 80, line: 260 },
-    children: [makeThaiRun('เกณฑ์การให้คะแนน', { bold: true, size: 32 })],
-  });
-
-  const guideRows = scoringGuide.map(
-    entry =>
-      new TableRow({
-        children: [
-          new TableCell({
-            width: { size: GUIDE_WIDTHS[0], type: WidthType.DXA },
-            borders: noBorders,
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.LEFT,
-                spacing: { before: 30, after: 30, line: 260 },
-                children: [makeThaiRun(`${entry.score} คะแนน`, { bold: false, size: 32 })],
-              }),
-            ],
-          }),
-          new TableCell({
-            width: { size: GUIDE_WIDTHS[1], type: WidthType.DXA },
-            borders: noBorders,
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                spacing: { before: 30, after: 30, line: 260 },
-                children: [makeThaiRun('หมายถึง', { bold: false, size: 32 })],
-              }),
-            ],
-          }),
-          new TableCell({
-            width: { size: GUIDE_WIDTHS[2], type: WidthType.DXA },
-            borders: noBorders,
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.LEFT,
-                spacing: { before: 30, after: 30, line: 260 },
-                children: [makeThaiRun(entry.label, { bold: true, size: 32 })],
-              }),
-            ],
-          }),
-        ],
-      })
-  );
-
-  const table = new Table({
-    width: { size: 8200, type: WidthType.DXA },
-    indent: { size: 800, type: WidthType.DXA },
-    columnWidths: GUIDE_WIDTHS,
-    layout: TableLayoutType.FIXED,
-    borders: noBorders,
-    rows: guideRows,
-  });
-
-  return [heading, table];
-}
-
-/**
- * ส่งออกไฟล์ Word (.docx) ฉบับเดียวแบบขึ้นหน้าใหม่ทุกตาราง (Page Break Per Table — ไม่ใส่ PageBreak ท้ายตารางสุดท้าย)
+ * ส่งออกไฟล์ Word (.docx) ฉบับเดียวแบบขึ้นหน้าใหม่ทุกตาราง (Page Break Per Table)
  */
 export async function exportMultiRubricToDocx(
   data: MultiRubricData,
   customFilename?: string
 ): Promise<void> {
-  const scaleInfo = getRubricScaleInfo(data.levelCount || 4);
-  const scaleLabels =
-    Array.isArray(data.scaleLabels) && data.scaleLabels.length === scaleInfo.scaleLabels.length
-      ? data.scaleLabels
-      : scaleInfo.scaleLabels;
-  const scoringGuide =
-    Array.isArray(data.scoringGuide) && data.scoringGuide.length > 0
-      ? data.scoringGuide
-      : scaleInfo.guideEntries;
-
-  const docChildren: (Paragraph | Table)[] = [];
-
-  (data.rubrics || []).forEach((rubric, index) => {
-    // บรรทัดที่ 1: "เกณฑ์การประเมินการเรียนรู้" (ขึ้นหน้าใหม่เฉพาะ index > 0 — ห้ามมีหน้าเปล่าปิดท้าย)
-    docChildren.push(
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        pageBreakBefore: index > 0,
-        spacing: { before: 0, after: 40, line: 260 },
-        children: [makeThaiRun('เกณฑ์การประเมินการเรียนรู้', { bold: true, size: 32 })],
-      })
-    );
-
-    // บรรทัดที่ 2: "{instrumentName}"
-    const fallbackTitle = rubric.domainLabel || formatRubricDomainsLabel(getRubricDomains(rubric));
-    docChildren.push(
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { before: 0, after: 180, line: 260 },
-        children: [makeThaiRun(rubric.instrumentName || fallbackTitle, { bold: true, size: 32 })],
-      })
-    );
-
-    // ตารางเกณฑ์รูบริก 9,000 DXA
-    docChildren.push(createMultiInstrumentDocxTable(rubric, scaleLabels));
-
-    // ส่วน "เกณฑ์การให้คะแนน" ไร้เส้นขอบต่อท้ายใต้แต่ละตาราง
-    docChildren.push(...createMultiScoringGuideDocxElements(scoringGuide));
-  });
-
-  const doc = new Document({
-    sections: [
-      {
-        properties: {
-          page: {
-            size: {
-              width: A4_WIDTH_DXA,
-              height: A4_HEIGHT_DXA,
-            },
-            margin: {
-              top: MARGIN_1_INCH_DXA,
-              right: MARGIN_1_INCH_DXA,
-              bottom: MARGIN_1_INCH_DXA,
-              left: MARGIN_1_INCH_DXA,
-            },
-          },
-        },
-        children: docChildren,
-      },
-    ],
-  });
-
-  const blob = await Packer.toBlob(doc);
+  const [blob, { saveAs }] = await Promise.all([
+    buildMultiRubricDocxBlob(data),
+    import('file-saver'),
+  ]);
   const defaultTitle = `เกณฑ์รูบริก_${data.lessonTopic || 'การประเมินการเรียนรู้'}`;
   const rawTitle = customFilename && customFilename.trim() ? customFilename.trim() : defaultTitle;
   const cleanTitle =
@@ -538,177 +237,12 @@ export async function copyAllRubricTablesToClipboard(data: MultiRubricData): Pro
 // (คงไว้เพื่อรองรับไฟล์รูบริกรุ่นเดิมที่เคยบันทึกใน Vault)
 // ============================================================
 
-export function createRubricDocxTable(data: RubricData): Table {
-  const scaleInfo = getRubricScaleInfo(data.levelCount);
-  const numLevels = scaleInfo.keys.length;
-
-  let aspectColWidth = 2600;
-  const levelColWidth = Math.floor((CONTENT_WIDTH_DXA - aspectColWidth) / numLevels);
-  aspectColWidth = CONTENT_WIDTH_DXA - levelColWidth * numLevels;
-  const columnWidths = [aspectColWidth, ...Array(numLevels).fill(levelColWidth)];
-
-  const headerCells = [
-    new TableCell({
-      width: { size: aspectColWidth, type: WidthType.DXA },
-      borders: tableBorders,
-      shading: { fill: 'F8FAFC', type: ShadingType.CLEAR },
-      margins: CELL_MARGINS,
-      children: [
-        new Paragraph({
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 60, after: 60, line: 260 },
-          children: [makeThaiRun('ประเด็นการประเมิน', { bold: true, size: 32 })],
-        }),
-      ],
-    }),
-    ...data.scaleLabels.map(
-      lbl =>
-        new TableCell({
-          width: { size: levelColWidth, type: WidthType.DXA },
-          borders: tableBorders,
-          shading: { fill: 'F8FAFC', type: ShadingType.CLEAR },
-          margins: CELL_MARGINS,
-          children: [
-            new Paragraph({
-              alignment: AlignmentType.CENTER,
-              spacing: { before: 60, after: 60, line: 260 },
-              children: [makeThaiRun(lbl, { bold: true, size: 32 })],
-            }),
-          ],
-        })
-    ),
-  ];
-
-  const headerRow = new TableRow({
-    tableHeader: true,
-    children: headerCells,
-  });
-
-  const bodyRows = (data.criteria || []).map(crit => {
-    const aspectParagraphs = [
-      new Paragraph({
-        alignment: AlignmentType.LEFT,
-        spacing: { before: 40, after: 40, line: 260 },
-        children: [makeThaiRun(crit.aspect, { bold: true, size: 32 })],
-      }),
-    ];
-
-    if (crit.target) {
-      aspectParagraphs.push(
-        new Paragraph({
-          alignment: AlignmentType.LEFT,
-          spacing: { before: 20, after: 40, line: 240 },
-          children: [makeThaiRun(crit.target, { italics: true, size: 28 })],
-        })
-      );
-    }
-
-    const rowCells = [
-      new TableCell({
-        width: { size: aspectColWidth, type: WidthType.DXA },
-        borders: tableBorders,
-        margins: CELL_MARGINS,
-        children: aspectParagraphs,
-      }),
-      ...scaleInfo.keys.map(k => {
-        const descText = crit.descriptors?.[k] || '-';
-        return new TableCell({
-          width: { size: levelColWidth, type: WidthType.DXA },
-          borders: tableBorders,
-          margins: CELL_MARGINS,
-          children: [
-            new Paragraph({
-              alignment: AlignmentType.LEFT,
-              spacing: { before: 40, after: 40, line: 260 },
-              children: [makeThaiRun(descText, { bold: false, size: 32 })],
-            }),
-          ],
-        });
-      }),
-    ];
-
-    return new TableRow({ children: rowCells });
-  });
-
-  return new Table({
-    width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
-    columnWidths,
-    layout: TableLayoutType.FIXED,
-    borders: tableBorders,
-    rows: [headerRow, ...bodyRows],
-  });
-}
-
-export function createScoringGuideDocxTable(data: RubricData): Table {
-  const scaleInfo = getRubricScaleInfo(data.levelCount);
-  const GUIDE_WIDTHS = [2000, 1500, 5500];
-
-  const titleRow = new TableRow({
-    children: [
-      new TableCell({
-        width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
-        columnSpan: 3,
-        borders: noBorders,
-        children: [
-          new Paragraph({
-            alignment: AlignmentType.LEFT,
-            spacing: { before: 140, after: 40, line: 280 },
-            children: [makeThaiRun('เกณฑ์การให้คะแนน', { bold: true, size: 32 })],
-          }),
-        ],
-      }),
-    ],
-  });
-
-  const itemRows = scaleInfo.guideEntries.map(
-    entry =>
-      new TableRow({
-        children: [
-          new TableCell({
-            width: { size: GUIDE_WIDTHS[0], type: WidthType.DXA },
-            borders: noBorders,
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.LEFT,
-                indent: { left: convertInchesToTwip(0.3) },
-                spacing: { before: 20, after: 20, line: 260 },
-                children: [makeThaiRun(`${entry.score} คะแนน`, { size: 32 })],
-              }),
-            ],
-          }),
-          new TableCell({
-            width: { size: GUIDE_WIDTHS[1], type: WidthType.DXA },
-            borders: noBorders,
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                spacing: { before: 20, after: 20, line: 260 },
-                children: [makeThaiRun('หมายถึง', { size: 32 })],
-              }),
-            ],
-          }),
-          new TableCell({
-            width: { size: GUIDE_WIDTHS[2], type: WidthType.DXA },
-            borders: noBorders,
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.LEFT,
-                spacing: { before: 20, after: 20, line: 260 },
-                children: [makeThaiRun(entry.label, { bold: true, size: 32 })],
-              }),
-            ],
-          }),
-        ],
-      })
-  );
-
-  return new Table({
-    width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
-    columnWidths: GUIDE_WIDTHS,
-    layout: TableLayoutType.FIXED,
-    borders: noBorders,
-    rows: [titleRow, ...itemRows],
-  });
+/**
+ * สร้าง Blob ไฟล์ .docx รองรับทั้ง MultiRubricData (ใหม่) และ RubricData (เก่า) (Lazy-load `docx`)
+ */
+export async function buildRubricDocxBlob(data: AnyRubricPayload): Promise<Blob> {
+  const { buildRubricDocxBlob: buildBlob } = await import('./docx/rubricDocx');
+  return await buildBlob(data);
 }
 
 /**
@@ -723,40 +257,10 @@ export async function exportRubricToDocx(
     return;
   }
 
-  const doc = new Document({
-    sections: [
-      {
-        properties: {
-          page: {
-            size: { width: A4_WIDTH_DXA, height: A4_HEIGHT_DXA },
-            margin: {
-              top: MARGIN_1_INCH_DXA,
-              right: MARGIN_1_INCH_DXA,
-              bottom: MARGIN_1_INCH_DXA,
-              left: MARGIN_1_INCH_DXA,
-            },
-          },
-        },
-        children: [
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { before: 0, after: 240, line: 280 },
-            children: [
-              makeThaiRun(data.title || 'เกณฑ์การประเมินการเรียนรู้ (Rubric Assessment)', {
-                bold: true,
-                size: 36,
-              }),
-            ],
-          }),
-          createRubricDocxTable(data),
-          new Paragraph({ spacing: { before: 120, after: 60, line: 260 }, children: [] }),
-          createScoringGuideDocxTable(data),
-        ],
-      },
-    ],
-  });
-
-  const blob = await Packer.toBlob(doc);
+  const [blob, { saveAs }] = await Promise.all([
+    buildRubricDocxBlob(data),
+    import('file-saver'),
+  ]);
   const rawTitle =
     customFilename && customFilename.trim()
       ? customFilename.trim()

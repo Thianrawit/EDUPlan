@@ -199,7 +199,13 @@ export async function replaceClassroomCache(
       await db.tombstones.bulkDelete(activeTombIds);
     }
 
-    await db.classrooms.put({ ...room, updatedAt: Math.max(room.updatedAt || 0, now) });
+    const prevRoom = await db.classrooms.get(room.id);
+    const mergedRoom: Classroom = {
+      ...room,
+      gradingConfig: room.gradingConfig ?? prevRoom?.gradingConfig,
+      updatedAt: Math.max(room.updatedAt || 0, now),
+    };
+    await db.classrooms.put(mergedRoom);
     await db.students.where('classroomId').equals(room.id).delete();
     if (students.length) await db.students.bulkPut(students);
     await db.sessions.where('classroomId').equals(room.id).delete();

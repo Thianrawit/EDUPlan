@@ -2738,3 +2738,99 @@ export async function loadSheetGrid(spreadsheetId: string, sheetTitle: string): 
   return grid.slice(0, 2000).map((r) => r.slice(0, 40));
 }
 
+// ---------------- ส่งตารางสรุปผลการเรียนขึ้น Google Sheet แบบ Manual (v6.0 Phase 4.5) ----------------
+/**
+ * เขียนตารางสรุปผลการเรียนลงแท็บ "สรุปผลการเรียน" ด้วย valueInputOption: 'RAW'
+ * - สร้างแท็บ "สรุปผลการเรียน" อัตโนมัติหากยังไม่มี (batchUpdate -> addSheet)
+ * - ล้างเฉพาะแท็บ "สรุปผลการเรียน" ห้ามแตะต้องแท็บเช็คชื่อ / แท็บการส่งงาน / แท็บรายชื่อเดิมของครู
+ */
+export async function pushGradingSummaryToGoogleSheet(
+  room: Classroom,
+  computed: import('./gradingEngine').RoomGradingSummary,
+): Promise<void> {
+  const spreadsheetId = room.sheet?.spreadsheetId || room.sheetId;
+  if (!spreadsheetId) {
+    throw new Error('ห้องเรียนนี้ยังไม่ได้เชื่อมต่อกับ Google Sheet');
+  }
+  const tabTitle = STANDARD_TABS.grading;
+
+  const meta = await getSpreadsheetMeta(spreadsheetId);
+  const existingSheet = meta.sheets.find((s) => s.title === tabTitle);
+
+  const headerRow: (string | number)[] = [
+    'เลขที่',
+    'รหัสนักเรียน',
+    'ชื่อ-นามสกุล',
+    'เวลาเรียน (%)',
+    'สถานะเวลาเรียน',
+    ...computed.includedAssignments.map(
+      (a) => `${a.title} (${computed.config.assignmentRules[a.id]?.maxScore ?? 0})`,
+    ),
+    ...computed.config.extraItems.map((ex) => `${ex.title} (${ex.maxScore})`),
+    computed.config.calcMode === 'percentage' ? 'คะแนนรวม (%)' : `คะแนนรวม (${computed.totalMaxScore})`,
+    'เกรดที่ได้',
+    'หมายเหตุ',
+  ];
+
+  const dataRows: (string | number)[][] = computed.rows.map((row) => {
+    const attText =
+      row.attendanceStatus === 'ms'
+        ? computed.config.specialMsLabel
+        : row.attendanceStatus === 'risk_ms'
+          ? `เสี่ยง มส (ขาดได้อีก ${Math.max(0, row.remainingAllowedAbsences)} คาบ)`
+          : 'ปกติ';
+    const asgVals = computed.includedAssignments.map((a) => {
+      const cell = row.assignmentCells.find((x) => x.assignmentId === a.id);
+      return cell ? cell.computedScore : 0;
+    });
+    const extraVals = computed.config.extraItems.map((ex) => {
+      const cell = row.extraCells.find((x) => x.extraId === ex.id);
+      return cell && cell.rawScore !== null ? cell.rawScore : '';
+    });
+    return [
+      row.student.number || '',
+      row.student.studentCode || '',
+      row.student.fullName || '',
+      `${row.attendancePercent}%`,
+      attText,
+      ...asgVals,
+      ...extraVals,
+      row.effectiveScore,
+      row.finalGrade,
+      row.remark || '',
+    ];
+  });
+
+  const allValues: (string | number)[][] = [headerRow, ...dataRows];
+  const minRows = Math.max(50, allValues.length + 5);
+  const minCols = Math.max(10, headerRow.length + 2);
+
+  if (!existingSheet) {
+    await batchUpdate(spreadsheetId, [
+      {
+        addSheet: {
+          properties: {
+            title: tabTitle,
+            gridProperties: {
+              rowCount: minRows,
+              columnCount: minCols,
+              frozenRowCount: 1,
+              frozenColumnCount: 3,
+            },
+          },
+        },
+      },
+    ]);
+  } else {
+    await ensureGrid(spreadsheetId, tabTitle, minRows, minCols);
+    await clearValues(spreadsheetId, quoteSheet(tabTitle));
+  }
+
+  await batchUpdateValues(spreadsheetId, [
+    {
+      range: `${quoteSheet(tabTitle)}!A1`,
+      values: allValues,
+    },
+  ]);
+}
+

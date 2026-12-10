@@ -41,12 +41,110 @@ import {
   showFolderContextMenu,
 } from './contextMenu';
 import { openVaultViewer } from './vaultViewer';
+import { exportVaultFolderAsZip } from './vaultZipExporter';
 
 export interface VaultControllerCallbacks {
   onBackHome: () => void;
 }
 
 type SourceFilterValue = 'all' | VaultSourceMenuId;
+export type VaultSortOption =
+  | 'updated_desc'
+  | 'created_desc'
+  | 'created_asc'
+  | 'name_asc'
+  | 'name_desc'
+  | 'source_asc';
+
+const STORAGE_KEY_VAULT_SORT = 'eduplan_vault_sort';
+
+const SORT_OPTIONS: Array<{ id: VaultSortOption; label: string }> = [
+  { id: 'updated_desc', label: 'แก้ไขล่าสุด (ใหม่ -> เก่า)' },
+  { id: 'created_desc', label: 'วันที่สร้าง (ใหม่ -> เก่า)' },
+  { id: 'created_asc', label: 'วันที่สร้าง (เก่า -> ใหม่)' },
+  { id: 'name_asc', label: 'ชื่อ (ก-ฮ / A-Z)' },
+  { id: 'name_desc', label: 'ชื่อ (ฮ-ก / Z-A)' },
+  { id: 'source_asc', label: 'ประเภทเมนูต้นทาง' },
+];
+
+const SOURCE_ORDER: Record<VaultSourceMenuId, number> = {
+  lesson_plan: 1,
+  rubric: 2,
+  long_term: 3,
+  batch_structure: 4,
+};
+
+function loadSavedSortOption(): VaultSortOption {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_VAULT_SORT);
+    if (SORT_OPTIONS.some(o => o.id === raw)) {
+      return raw as VaultSortOption;
+    }
+  } catch {
+    // ignore
+  }
+  return 'updated_desc';
+}
+
+function saveSortOption(opt: VaultSortOption): void {
+  try {
+    localStorage.setItem(STORAGE_KEY_VAULT_SORT, opt);
+  } catch {
+    // ignore
+  }
+}
+
+export function sortVaultFolders(folders: VaultFolder[], sortBy: VaultSortOption): VaultFolder[] {
+  const list = folders.slice();
+  const cmpName = (a: VaultFolder, b: VaultFolder) =>
+    a.name.localeCompare(b.name, 'th', { numeric: true, sensitivity: 'base' });
+  list.sort((a, b) => {
+    switch (sortBy) {
+      case 'updated_desc':
+        return (b.updatedAt || '').localeCompare(a.updatedAt || '') || cmpName(a, b);
+      case 'created_desc':
+        return (b.createdAt || '').localeCompare(a.createdAt || '') || cmpName(a, b);
+      case 'created_asc':
+        return (a.createdAt || '').localeCompare(b.createdAt || '') || cmpName(a, b);
+      case 'name_asc':
+        return cmpName(a, b);
+      case 'name_desc':
+        return cmpName(b, a);
+      case 'source_asc':
+      default:
+        return cmpName(a, b);
+    }
+  });
+  return list;
+}
+
+export function sortVaultFiles(files: VaultFile[], sortBy: VaultSortOption): VaultFile[] {
+  const list = files.slice();
+  const cmpName = (a: VaultFile, b: VaultFile) =>
+    a.title.localeCompare(b.title, 'th', { numeric: true, sensitivity: 'base' });
+  list.sort((a, b) => {
+    switch (sortBy) {
+      case 'updated_desc':
+        return (b.updatedAt || '').localeCompare(a.updatedAt || '') || cmpName(a, b);
+      case 'created_desc':
+        return (b.createdAt || '').localeCompare(a.createdAt || '') || cmpName(a, b);
+      case 'created_asc':
+        return (a.createdAt || '').localeCompare(b.createdAt || '') || cmpName(a, b);
+      case 'name_asc':
+        return cmpName(a, b);
+      case 'name_desc':
+        return cmpName(b, a);
+      case 'source_asc': {
+        const rankA = SOURCE_ORDER[a.sourceMenuId] ?? 99;
+        const rankB = SOURCE_ORDER[b.sourceMenuId] ?? 99;
+        return rankA - rankB || cmpName(a, b);
+      }
+      default:
+        return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+    }
+  });
+  return list;
+}
 
 interface DragPayload {
   kind: 'file' | 'folder';
@@ -66,6 +164,7 @@ class VaultWorkspaceController {
   private currentFolderId: string | null = null;
   private searchQuery = '';
   private sourceFilter: SourceFilterValue = 'all';
+  private sortBy: VaultSortOption = loadSavedSortOption();
   private activeDrag: DragPayload | null = null;
   private initialized = false;
   private renderToken = 0;
@@ -264,7 +363,7 @@ class VaultWorkspaceController {
       // โหมดกรองตามเมนูต้นทาง: โฟกัสแสดงไฟล์จากทุกโฟลเดอร์ที่ตรงกับเมนู
       visibleFolders = [];
     }
-    visibleFolders.sort((a, b) => a.name.localeCompare(b.name, 'th'));
+    visibleFolders = sortVaultFolders(visibleFolders, this.sortBy);
 
     // กรองรายการไฟล์
     let visibleFiles: VaultFile[] = allFiles;
@@ -291,7 +390,7 @@ class VaultWorkspaceController {
         return haystack.includes(trimmedQuery);
       });
     }
-    visibleFiles.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    visibleFiles = sortVaultFiles(visibleFiles, this.sortBy);
 
     // Preserve search input focus & selection when re-rendering while typing
     const activeEl = document.activeElement as HTMLInputElement | null;
@@ -530,6 +629,18 @@ class VaultWorkspaceController {
             </div>
 
             <div class="flex items-center gap-2 flex-wrap">
+              ${
+                isInSubfolder
+                  ? `
+                <button type="button" id="vault-btn-export-folder-zip" class="vault-btn vault-btn-secondary" style="border-color: #A7F3D0; color: #047857; background: #ECFDF5;">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0-3-3m3 3 3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z" />
+                  </svg>
+                  <span>ดาวน์โหลดโฟลเดอร์นี้ (.zip)</span>
+                </button>
+              `
+                  : ''
+              }
               <button type="button" id="vault-btn-new-folder" class="vault-btn vault-btn-primary">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 10.5v6m3-3H9m4.06-7.19-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z" />
@@ -551,20 +662,37 @@ class VaultWorkspaceController {
             </div>
           </div>
 
-          <!-- Search + Source Filter Pills -->
-          <div class="flex flex-col md:flex-row md:items-center gap-3 pt-2 border-t border-slate-100">
-            <div class="relative flex-1 min-w-[220px]">
-              <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
-              </svg>
-              <input
-                id="vault-search-input"
-                type="search"
-                class="vault-input"
-                style="padding-left: 2.25rem;"
-                placeholder="ค้นหาชื่อไฟล์, โฟลเดอร์, รายวิชา หรือระดับชั้น ข้ามทุกโฟลเดอร์..."
-                value="${escapeHtml(this.searchQuery)}"
-              />
+          <!-- Search + Sort Dropdown + Source Filter Pills -->
+          <div class="flex flex-col gap-3 pt-2 border-t border-slate-100">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div class="relative flex-1 min-w-[220px]">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+                </svg>
+                <input
+                  id="vault-search-input"
+                  type="search"
+                  class="vault-input"
+                  style="padding-left: 2.25rem;"
+                  placeholder="ค้นหาชื่อไฟล์, โฟลเดอร์, รายวิชา หรือระดับชั้น ข้ามทุกโฟลเดอร์..."
+                  value="${escapeHtml(this.searchQuery)}"
+                />
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                <label for="vault-sort-select" class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 whitespace-nowrap">
+                  <svg class="w-4 h-4 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 7.5 7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5" />
+                  </svg>
+                  <span>เรียงลำดับ:</span>
+                </label>
+                <select id="vault-sort-select" class="vault-input" style="width: auto; min-width: 195px; padding-top: 0.45rem; padding-bottom: 0.45rem; font-size: 0.8125rem; font-weight: 600;">
+                  ${SORT_OPTIONS.map(
+                    opt =>
+                      `<option value="${opt.id}" ${this.sortBy === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
+                  ).join('')}
+                </select>
+              </div>
             </div>
 
             <div class="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
@@ -670,6 +798,22 @@ class VaultWorkspaceController {
     };
     container.querySelector('#vault-btn-new-folder')?.addEventListener('click', openNewFolder);
     container.querySelector('#vault-btn-empty-new-folder')?.addEventListener('click', openNewFolder);
+
+    container.querySelector('#vault-btn-export-folder-zip')?.addEventListener('click', () => {
+      if (this.currentFolderId) {
+        void exportVaultFolderAsZip(this.currentFolderId);
+      }
+    });
+
+    const sortSelect = container.querySelector<HTMLSelectElement>('#vault-sort-select');
+    sortSelect?.addEventListener('change', () => {
+      const nextSort = sortSelect.value as VaultSortOption;
+      if (SORT_OPTIONS.some(o => o.id === nextSort)) {
+        this.sortBy = nextSort;
+        saveSortOption(nextSort);
+        void this.render();
+      }
+    });
 
     container.querySelector('#vault-btn-export-json')?.addEventListener('click', () => {
       void exportVaultBackupJson();

@@ -6,8 +6,6 @@
  * ============================================================
  */
 
-import PizZip from 'pizzip';
-import { saveAs } from 'file-saver';
 import { generateLessonPlanDocxBlob } from './exporter';
 import {
   normalizeUnitHoursValue,
@@ -95,7 +93,10 @@ export async function exportSingleBatchPlanDocx(
     throw new Error('ยังไม่มีข้อมูลแผนการสอนที่สร้างเสร็จสำหรับแผนนี้');
   }
   const syncedData = syncPlanHeaderWithJob(plan, job);
-  const blob = await generateLessonPlanDocxBlob(syncedData);
+  const [blob, { saveAs }] = await Promise.all([
+    generateLessonPlanDocxBlob(syncedData),
+    import('file-saver'),
+  ]);
   const numStr = String(plan.planNumber).padStart(2, '0');
   const fileName = `แผนที่_${numStr}_${sanitizeFilename(plan.topic)}.docx`;
   saveAs(blob, fileName);
@@ -110,6 +111,10 @@ export async function exportBatchPlansAsZip(job: CourseStructureBatchJob): Promi
     throw new Error('ยังไม่มีแผนการจัดการเรียนรู้ที่สร้างเสร็จสมบูรณ์สำหรับดาวน์โหลด');
   }
 
+  const [{ default: PizZip }, { saveAs }] = await Promise.all([
+    import('pizzip'),
+    import('file-saver'),
+  ]);
   const zip = new PizZip();
   const usedNames = new Set<string>();
 

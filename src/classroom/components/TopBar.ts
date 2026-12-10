@@ -8,6 +8,7 @@ import { NOT_CONFIGURED_MESSAGE, getAuthState, onAuthChange, signInWithGoogle, s
 import { fullSync, onSyncStatus, type SyncStatus } from '../googleSheets';
 import { escapeHtml, errorMessage, icon, safeHttpsUrl } from '../types';
 import { confirmDialog, toast, withBusy } from './ColumnMapperModal';
+import { syncPwaInstallButtons } from '../../pwa';
 
 const TUTORIAL_STORAGE_KEY = 'eduplan_classroom_tutorial_seen_v1';
 
@@ -111,10 +112,17 @@ function render(el: HTMLElement, s: AuthState): void {
       </div>
     </div>`;
 
+  const pwaInstallBtn = `
+    <button type="button" class="cr-btn cr-btn--outline cr-btn--sm hidden" data-pwa-install title="ติดตั้ง EduPlan AI เป็นแอปบนอุปกรณ์">
+      ${icon('download', 15)}
+      <span>ติดตั้งแอป</span>
+    </button>`;
+
   let right: string;
   if (!s.signedIn) {
     right = `
       <div class="cr-topbar__right">
+        ${pwaInstallBtn}
         ${settingsDropdown}
         ${
           s.configured
@@ -142,6 +150,7 @@ function render(el: HTMLElement, s: AuthState): void {
       : `<span class="cr-avatar cr-avatar--initial" aria-hidden="true">${escapeHtml((p.name || p.email).charAt(0).toUpperCase())}</span>`;
     right = `
       <div class="cr-topbar__right">
+        ${pwaInstallBtn}
         ${settingsDropdown}
         <div class="cr-profile" data-profile-pill title="${escapeHtml(p.email)}">
           ${avatar}
@@ -156,6 +165,7 @@ function render(el: HTMLElement, s: AuthState): void {
 
   const row2 = `<div class="cr-topbar__row2">${left}${right}</div>`;
   el.innerHTML = `<div class="cr-topbar__inner">${row1}${row2}</div>`;
+  syncPwaInstallButtons();
 }
 
 export function mountTopBar(el: HTMLElement): void {

@@ -4004,3 +4004,327 @@ body.cr-no-scroll {
   }
 }
 
+
+
+/* ============================================================
+   v6.0 Phase 4 — Grading Tab (ปพ.5), Eye Toggle & 4-Tab Grid
+   ============================================================ */
+.cr-tabs--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.cr-tabs--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.cr-btn--eye-hidden {
+  background: #FFFBEB;
+  color: #B45309;
+  border: 1px solid #FCD34D;
+}
+.cr-btn--eye-hidden:hover {
+  background: #FEF3C7;
+}
+
+.cr-eye-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cr-raw-score-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.cr-raw-score-bar.is-warn {
+  background: #FFF7ED;
+  border: 1px solid #FED7AA;
+  color: #9A3412;
+}
+.cr-raw-score-bar.is-ok {
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #065F46;
+}
+
+.cr-grade-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.cr-grade-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.cr-grade-card__icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.cr-grade-card__icon.is-blue { background: #EFF6FF; color: #2563EB; }
+.cr-grade-card__icon.is-green { background: #ECFDF5; color: #059669; }
+.cr-grade-card__icon.is-amber { background: #FFFBEB; color: #D97706; }
+.cr-grade-card__icon.is-red { background: #FEF2F2; color: #DC2626; }
+.cr-grade-card__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cr-grade-card__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748B;
+}
+.cr-grade-card__value {
+  font-size: 20px;
+  font-weight: 800;
+  color: #0F172A;
+  line-height: 1.25;
+}
+.cr-grade-card__value span {
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748B;
+}
+.cr-grade-card__sub {
+  font-size: 11px;
+  color: #64748B;
+  margin-top: 2px;
+}
+
+.cr-grade-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.cr-grade-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cr-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cr-filter-pill:hover {
+  border-color: #93C5FD;
+  color: #1D4ED8;
+}
+.cr-filter-pill.is-active {
+  background: #2563EB;
+  border-color: #2563EB;
+  color: #FFFFFF;
+}
+.cr-filter-pill__cnt {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(15, 23, 42, 0.08);
+}
+.cr-filter-pill.is-active .cr-filter-pill__cnt {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.cr-grade-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cr-table-wrap--grading {
+  overflow-x: auto;
+}
+.cr-grade-th-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  max-width: 140px;
+  margin: 0 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cr-grade-th-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748B;
+  margin-top: 2px;
+}
+.cr-grade-th-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 150px;
+}
+.cr-icon-btn--xs {
+  padding: 3px;
+  border-radius: 6px;
+}
+.cr-input--score-sm {
+  width: 72px;
+  padding: 4px 6px;
+  text-align: center;
+  font-size: 13px;
+}
+.cr-grade-pill {
+  font-size: 13px;
+  font-weight: 800;
+  min-width: 44px;
+  justify-content: center;
+}
+.cr-grade-missing-hint {
+  font-size: 10.5px;
+  color: #DC2626;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.cr-gs-section {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.cr-gs-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0F172A;
+}
+.cr-gs-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background: #FFFFFF;
+}
+.cr-gs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.cr-gs-table th,
+.cr-gs-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #F1F5F9;
+}
+.cr-gs-table th {
+  background: #F8FAFC;
+  font-weight: 700;
+  color: #475569;
+  text-align: left;
+}
+.cr-input--sm {
+  padding: 5px 8px;
+  font-size: 13px;
+}
+.cr-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #334155;
+  cursor: pointer;
+  padding-top: 4px;
+}
+
+@media (max-width: 960px) {
+  .cr-grade-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .cr-tabs--4,
+  .cr-tabs--3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cr-grade-cards {
+    grid-template-columns: 1fr;
+  }
+  .cr-table--grading thead {
+    display: none;
+  }
+  .cr-table--grading tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 8px;
+  }
+  .cr-table--grading tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    background: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .cr-table--grading tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 4px 0;
+    border: none;
+    text-align: right;
+  }
+  .cr-table--grading tbody td.cr-cell-no {
+    justify-content: flex-start;
+    font-size: 12px;
+    color: #64748B;
+  }
+  .cr-table--grading tbody td.cr-cell-no::before {
+    content: "เลขที่ ";
+  }
+  .cr-table--grading tbody td.cr-cell-name {
+    justify-content: flex-start;
+    text-align: left;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #F1F5F9;
+  }
+  .cr-table--grading tbody td.cr-grade-cell::before {
+    content: attr(data-label);
+    font-size: 12px;
+    font-weight: 600;
+    color: #64748B;
+    text-align: left;
+  }
+}
